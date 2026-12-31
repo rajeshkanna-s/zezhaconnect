@@ -9,7 +9,7 @@ Web-based remote desktop MVP: the Windows 64-bit host agent shares a 9-digit cod
   - Live URL: `https://zezhaconnect-signal.zezhaconnect.workers.dev`
   - WebSocket URL: `wss://zezhaconnect-signal.zezhaconnect.workers.dev/ws`
 - `apps/server` — Optional Node WebSocket signaling server for **Render** (`render.yaml` included).
-- `apps/windows-agent` — Windows 64-bit Electron host app with DPI-aware mouse/scroll/extended-key injection, live quality control, ICE candidate queuing, and automatic TURN credentials.
+- `apps/windows-agent` — Windows 64-bit Electron host app with native Win32 `SendInput` helper (`native/zezh-input.exe`, Per-Monitor DPI v2, smooth vertical/horizontal scroll, hardware scan codes + Unicode fallback), dual WebRTC DataChannels (unreliable unordered mouse move + reliable control), H.264 codec priority, up to 60fps capture, and automatic TURN credentials.
 - `supabase/schema.sql` — Database tables (`public.devices`, `public.sessions`) with Row Level Security enabled.
 
 ## Host Viewer on Netlify

@@ -62,12 +62,23 @@
     .status-ok { color: #4ade80; }
     .status-err { color: #f87171; }
     .divider { border: 0; border-top: 1px solid #26344f; margin: 16px 0; }
+    .pill {
+      display: inline-block;
+      font-size: 12px;
+      color: #93c5fd;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 999px;
+      padding: 3px 10px;
+      margin-bottom: 6px;
+    }
   </style>
 </head>
 <body>
   <div class="card">
     <h1>ZEZHAconnect Host</h1>
-    <p class="muted">Keep this app open and connected to the internet. Share the 9-digit code with your viewer.</p>
+    <span class="pill">v1.1 &bull; Native SendInput &bull; 60fps H.264 &bull; Dual DC</span>
+    <p class="muted">Keep this app open and connected to the internet. Only one viewer can connect at a time.</p>
 
     <div class="code" id="code">--- --- ---</div>
     <p>Status: <b id="status">Starting...</b></p>
@@ -89,7 +100,7 @@
     <input id="serverUrl" placeholder="wss://zezhaconnect-signal.zezhaconnect.workers.dev/ws">
     <button id="reconnect" class="secondary">Save server &amp; reconnect</button>
 
-    <p class="muted" style="margin-top:14px">MVP: live screen, mouse, scroll, keyboard &amp; quality control. Admin/UAC prompts and Ctrl+Alt+Del require Phase 2 Windows Service.</p>
+    <p class="muted" style="margin-top:14px">Native Win32 SendInput + Per-Monitor DPI v2 + H.264 priority. Admin/UAC prompts and Ctrl+Alt+Del require a Phase 2 Windows Service.</p>
   </div>
 
   <script>
@@ -102,9 +113,13 @@
     const $ = (id) => document.getElementById(id);
     let ws = null;
     let pc = null;
-    let dc = null;
+    let dcMove = null;
+    let dcCtrl = null;
     let stream = null;
+    let videoTrack = null;
     let videoSender = null;
+    let currentPreset = "balanced";
+    let sessionActive = false;
     let reconnectTimer = null;
     let pingTimer = null;
     let iceQueue = [];
@@ -130,14 +145,19 @@
     }
 
     function cleanupMedia() {
+      sessionActive = false;
       iceQueue = [];
       remoteDescSet = false;
-      try { window.zezhAgent.input("RELEASEALL"); } catch {}
-      try { dc?.close(); } catch {}
-      dc = null;
+      try { window.zezhAgent.setSessionActive(false); } catch {}
+      try { window.zezhAgent.input("R"); } catch {}
+      try { dcMove?.close(); } catch {}
+      try { dcCtrl?.close(); } catch {}
+      dcMove = null;
+      dcCtrl = null;
       try { pc?.close(); } catch {}
       pc = null;
       videoSender = null;
+      videoTrack = null;
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
         stream = null;
@@ -157,8 +177,11 @@
       NumpadDecimal: 110, NumpadDivide: 111, NumpadEnter: 13,
       NumLock: 144, ScrollLock: 145,
       Minus: 189, Equal: 187, BracketLeft: 219, BracketRight: 221,
-      Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188,
-      Period: 190, Slash: 191, Backquote: 192,
+      Backslash: 220, IntlBackslash: 226, Semicolon: 186, Quote: 222,
+      Comma: 188, Period: 190, Slash: 191, Backquote: 192,
+      BrowserBack: 166, BrowserForward: 167, BrowserRefresh: 168,
+      AudioVolumeMute: 173, AudioVolumeDown: 174, AudioVolumeUp: 175,
+      MediaTrackNext: 176, MediaTrackPrevious: 177, MediaStop: 178, MediaPlayPause: 179,
     };
 
     const extendedKeys = new Set([
@@ -166,6 +189,9 @@
       "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
       "ControlRight", "AltRight", "MetaLeft", "MetaRight", "ContextMenu",
       "NumpadEnter", "NumpadDivide", "NumLock", "PrintScreen",
+      "BrowserBack", "BrowserForward", "BrowserRefresh",
+      "AudioVolumeMute", "AudioVolumeDown", "AudioVolumeUp",
+      "MediaTrackNext", "MediaTrackPrevious", "MediaStop", "MediaPlayPause",
     ]);
 
     function vk(code) {
@@ -173,25 +199,97 @@
       if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
       if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
       if (/^Numpad[0-9]$/.test(code)) return 96 + parseInt(code.slice(6), 10);
-      if (/^F([1-9]|1[0-2])$/.test(code)) return 111 + parseInt(code.slice(1), 10);
+      if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return 111 + parseInt(code.slice(1), 10);
       return 0;
     }
 
+    function toPixel(nxRaw, nyRaw) {
+      const nx = Math.max(0, Math.min(1, Number(nxRaw) || 0));
+      const ny = Math.max(0, Math.min(1, Number(nyRaw) || 0));
+      const x = Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1));
+      const y = Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1));
+      return { x, y };
+    }
+
     async function applyQuality(preset) {
+      currentPreset = preset || "balanced";
       if (!videoSender) return;
       const presets = {
-        fast: { maxBitrate: 1200000, maxFramerate: 24, scaleResolutionDownBy: 1.5 },
-        balanced: { maxBitrate: 3000000, maxFramerate: 30, scaleResolutionDownBy: 1.25 },
-        clear: { maxBitrate: 6000000, maxFramerate: 30, scaleResolutionDownBy: 1.0 },
+        fast: {
+          maxBitrate: 2500000,
+          maxFramerate: 60,
+          scaleResolutionDownBy: 1.5,
+          degradationPreference: "maintain-framerate",
+          contentHint: "motion",
+        },
+        balanced: {
+          maxBitrate: 5500000,
+          maxFramerate: 60,
+          scaleResolutionDownBy: 1.0,
+          degradationPreference: "maintain-framerate",
+          contentHint: "motion",
+        },
+        clear: {
+          maxBitrate: 10000000,
+          maxFramerate: 30,
+          scaleResolutionDownBy: 1.0,
+          degradationPreference: "maintain-resolution",
+          contentHint: "detail",
+        },
       };
-      const target = presets[preset] || presets.balanced;
+      const target = presets[currentPreset] || presets.balanced;
+      try {
+        if (videoTrack && "contentHint" in videoTrack) {
+          videoTrack.contentHint = target.contentHint;
+        }
+      } catch {}
       try {
         const params = videoSender.getParameters();
         if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
         params.encodings[0].maxBitrate = target.maxBitrate;
         params.encodings[0].maxFramerate = target.maxFramerate;
         params.encodings[0].scaleResolutionDownBy = target.scaleResolutionDownBy;
+        params.encodings[0].priority = "high";
+        params.encodings[0].networkPriority = "high";
+        params.degradationPreference = target.degradationPreference;
         await videoSender.setParameters(params);
+      } catch {}
+    }
+
+    function preferFastCodecs(sender) {
+      try {
+        const caps = RTCRtpSender.getCapabilities?.("video");
+        if (!caps?.codecs?.length) return;
+        const transceiver = pc.getTransceivers().find((t) => t.sender === sender);
+        if (!transceiver?.setCodecPreferences) return;
+
+        const score = (c) => {
+          const mime = (c.mimeType || "").toLowerCase();
+          const fmtp = (c.sdpFmtpLine || "").toLowerCase();
+          if (mime === "video/h264" && fmtp.includes("packetization-mode=1")) return 1;
+          if (mime === "video/h264") return 2;
+          if (mime === "video/vp8") return 3;
+          if (mime === "video/vp9") return 4;
+          if (mime === "video/av1") return 6;
+          return 5;
+        };
+        const sorted = [...caps.codecs].sort((a, b) => score(a) - score(b));
+        transceiver.setCodecPreferences(sorted);
+      } catch {}
+    }
+
+    function handleMoveFast(raw) {
+      // Compact wire format: "M,0.5234,0.4123"
+      if (typeof raw === "string" && raw.charCodeAt(0) === 77 && raw.charCodeAt(1) === 44) {
+        const comma2 = raw.indexOf(",", 2);
+        if (comma2 > 2) {
+          const { x, y } = toPixel(raw.slice(2, comma2), raw.slice(comma2 + 1));
+          window.zezhAgent.input(`M ${x} ${y}`);
+          return;
+        }
+      }
+      try {
+        handleInput(JSON.parse(raw));
       } catch {}
     }
 
@@ -201,27 +299,45 @@
         return;
       }
       if (m.type === "keys:release") {
-        window.zezhAgent.input("RELEASEALL");
+        window.zezhAgent.input("R");
         return;
       }
-      const nx = Math.max(0, Math.min(1, Number(m.x) || 0));
-      const ny = Math.max(0, Math.min(1, Number(m.y) || 0));
-      const x = Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1));
-      const y = Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1));
-
-      if (m.type === "mouse:move") window.zezhAgent.input(`MOVE ${x} ${y}`);
-      else if (m.type === "mouse:down") window.zezhAgent.input(`DOWN ${Number(m.button) || 0} ${x} ${y}`);
-      else if (m.type === "mouse:up") window.zezhAgent.input(`UP ${Number(m.button) || 0} ${x} ${y}`);
-      else if (m.type === "mouse:wheel") {
-        const delta = m.deltaY > 0 ? -120 : 120;
-        window.zezhAgent.input(`WHEEL ${delta}`);
-      } else if (m.type === "key:down") {
-        const v = vk(m.code);
-        if (v) window.zezhAgent.input(`KEYDOWN ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
-      } else if (m.type === "key:up") {
-        const v = vk(m.code);
-        if (v) window.zezhAgent.input(`KEYUP ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
+      if (m.type === "key:combo" && Array.isArray(m.keys)) {
+        const tokens = m.keys
+          .map((code) => {
+            const v = vk(code);
+            return v ? `${v},${extendedKeys.has(code) ? 1 : 0}` : "";
+          })
+          .filter(Boolean);
+        if (tokens.length > 0) window.zezhAgent.input(`COMBO ${tokens.join(" ")}`);
+        return;
       }
+      if (m.type === "key:down") {
+        const v = vk(m.code);
+        if (v) {
+          window.zezhAgent.input(`KD ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
+        } else if (typeof m.key === "string" && m.key.length === 1) {
+          window.zezhAgent.input(`UNI ${m.key.charCodeAt(0)}`);
+        }
+        return;
+      }
+      if (m.type === "key:up") {
+        const v = vk(m.code);
+        if (v) window.zezhAgent.input(`KU ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
+        return;
+      }
+      if (m.type === "mouse:wheel") {
+        const dy = Math.round(Number(m.dy) || 0);
+        const dx = Math.round(Number(m.dx) || 0);
+        if (dy !== 0 || dx !== 0) {
+          window.zezhAgent.input(`W ${dy} ${dx}`);
+        }
+        return;
+      }
+      const { x, y } = toPixel(m.x, m.y);
+      if (m.type === "mouse:move") window.zezhAgent.input(`M ${x} ${y}`);
+      else if (m.type === "mouse:down") window.zezhAgent.input(`D ${Number(m.button) || 0} ${x} ${y}`);
+      else if (m.type === "mouse:up") window.zezhAgent.input(`U ${Number(m.button) || 0} ${x} ${y}`);
     }
 
     async function flushIceQueue() {
@@ -234,40 +350,75 @@
       }
     }
 
-    async function startSession(iceServers) {
-      cleanupMedia();
+    async function captureDesktop(sourceId) {
       try {
-        screenInfo = await window.zezhAgent.getScreenSource();
-        if (!screenInfo?.sourceId) {
-          setStatus("Could not access primary screen.", "err");
-          return;
-        }
-        stream = await navigator.mediaDevices.getUserMedia({
+        return await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
             mandatory: {
               chromeMediaSource: "desktop",
-              chromeMediaSourceId: screenInfo.sourceId,
+              chromeMediaSourceId: sourceId,
+              maxWidth: 1920,
+              maxHeight: 1080,
+              minFrameRate: 15,
+              maxFrameRate: 60,
+            },
+          },
+        });
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            mandatory: {
+              chromeMediaSource: "desktop",
+              chromeMediaSourceId: sourceId,
               maxWidth: 1920,
               maxHeight: 1080,
               maxFrameRate: 30,
             },
           },
         });
-        const servers = Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : cfg.ICE_SERVERS;
-        pc = new RTCPeerConnection({ iceServers: servers });
-        const track = stream.getVideoTracks()[0];
-        videoSender = pc.addTrack(track, stream);
+      }
+    }
 
-        dc = pc.createDataChannel("input");
-        dc.onmessage = (e) => {
-          try {
-            handleInput(JSON.parse(e.data));
-          } catch {}
+    async function startSession(iceServers) {
+      cleanupMedia();
+      sessionActive = true;
+      try { window.zezhAgent.setSessionActive(true); } catch {}
+      try {
+        screenInfo = await window.zezhAgent.getScreenSource();
+        if (!screenInfo?.sourceId) {
+          setStatus("Could not access primary screen.", "err");
+          cleanupMedia();
+          return;
+        }
+        stream = await captureDesktop(screenInfo.sourceId);
+        videoTrack = stream.getVideoTracks()[0];
+        if (videoTrack && "contentHint" in videoTrack) {
+          videoTrack.contentHint = "motion";
+        }
+
+        const servers = Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : cfg.ICE_SERVERS;
+        pc = new RTCPeerConnection({
+          iceServers: servers,
+          bundlePolicy: "max-bundle",
+          rtcpMuxPolicy: "require",
+        });
+
+        videoSender = pc.addTrack(videoTrack, stream);
+        preferFastCodecs(videoSender);
+
+        // Unreliable unordered channel for ultra-fast mouse movement (zero head-of-line blocking)
+        dcMove = pc.createDataChannel("input-move", { ordered: false, maxRetransmits: 0 });
+        dcMove.onmessage = (e) => handleMoveFast(e.data);
+
+        // Reliable ordered channel for clicks, wheel, keyboard, combos, quality control
+        dcCtrl = pc.createDataChannel("input-ctrl", { ordered: true });
+        dcCtrl.onmessage = (e) => handleMoveFast(e.data);
+        dcCtrl.onclose = () => {
+          try { window.zezhAgent.input("R"); } catch {}
         };
-        dc.onclose = () => {
-          try { window.zezhAgent.input("RELEASEALL"); } catch {}
-        };
+
         pc.onicecandidate = (e) => {
           if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate }));
@@ -276,9 +427,14 @@
         pc.onconnectionstatechange = () => {
           const s = pc?.connectionState;
           if (!s) return;
-          if (s === "connected") setStatus("Connected — viewer has control", "ok");
-          else if (s === "failed" || s === "disconnected") setStatus("Connection: " + s, "err");
-          else setStatus("Connection: " + s);
+          if (s === "connected") {
+            applyQuality(currentPreset);
+            setStatus("Connected — viewer has control", "ok");
+          } else if (s === "failed" || s === "disconnected") {
+            setStatus("Connection: " + s, "err");
+          } else {
+            setStatus("Connection: " + s);
+          }
         };
 
         const offer = await pc.createOffer();
@@ -325,7 +481,6 @@
         pingTimer = setInterval(() => {
           if (ws === sock && sock.readyState === WebSocket.OPEN) sock.send("ping");
         }, 25000);
-        // Send host:register for Render server backward compatibility; Worker ignores it idempotently
         sock.send(JSON.stringify({ type: "host:register" }));
       };
 
@@ -342,6 +497,10 @@
           $("code").textContent = m.code.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
           setStatus("Online — waiting for viewer", "ok");
         } else if (m.type === "host:approval-request") {
+          if (sessionActive && pc && pc.connectionState === "connected") {
+            return;
+          }
+          if (sessionActive || pc) cleanupMedia();
           const who = m.viewerEmail ? `${m.viewerName || "Viewer"} (${m.viewerEmail})` : (m.viewerName || "Viewer");
           $("approvalText").textContent = `${who} wants full control. Allow?`;
           $("approval").style.display = "block";
@@ -352,6 +511,7 @@
           await pc.setRemoteDescription(m.data);
           remoteDescSet = true;
           await flushIceQueue();
+          await applyQuality(currentPreset);
         } else if (m.type === "signal:ice") {
           if (pc && remoteDescSet) {
             await pc.addIceCandidate(m.data).catch(() => {});

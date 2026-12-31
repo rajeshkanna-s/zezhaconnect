@@ -7,3 +7,4 @@ dist/
 .wrangler/
 *.log
 *.asar
+apps/windows-agent/native/*.exe

@@ -1,13 +1,14 @@
 {
   "name": "zezhaconnect-windows-agent",
-  "version": "1.0.0",
-  "description": "ZEZHAconnect Windows 64-bit host agent",
+  "version": "1.1.0",
+  "description": "ZEZHAconnect Windows 64-bit host agent (low-latency native SendInput)",
   "main": "src/main.js",
   "private": true,
   "scripts": {
+    "build:input": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe /nologo /optimize+ /platform:x64 /target:exe /out:native\\zezh-input.exe native\\ZezhInput.cs",
     "start": "electron .",
-    "dist:win64": "electron-builder --win zip --x64",
-    "pack:win64": "electron-builder --win dir --x64"
+    "dist:win64": "npm run build:input && electron-builder --win zip --x64",
+    "pack:win64": "npm run build:input && electron-builder --win dir --x64"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -22,6 +23,12 @@
     "files": [
       "src/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "native/zezh-input.exe",
+        "to": "zezh-input.exe"
+      }
     ],
     "win": {
       "target": [

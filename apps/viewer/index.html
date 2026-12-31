@@ -15,21 +15,28 @@
       color: #e2e8f0;
       min-height: 100vh;
     }
-    .wrap { max-width: 1280px; margin: auto; padding: 18px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-    h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
-    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #1e293b; border: 1px solid #334155; color: #93c5fd; }
+    .wrap { max-width: 1360px; margin: auto; padding: 14px 18px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+    h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #93c5fd;
+    }
     .card {
       background: #131c31;
       border: 1px solid #26344f;
       border-radius: 16px;
-      padding: 16px 18px;
-      margin: 14px 0;
+      padding: 14px 16px;
+      margin: 12px 0;
     }
-    .card h3 { margin: 0 0 10px 0; font-size: 16px; }
+    .card h3 { margin: 0 0 8px; font-size: 15px; }
     input, button, select {
       font: inherit;
-      padding: 10px 13px;
+      padding: 9px 12px;
       border-radius: 10px;
       border: 1px solid #3b4c6b;
       background: #0b1120;
@@ -44,26 +51,47 @@
       cursor: pointer;
     }
     button:hover:not(:disabled) { background: #1d4ed8; }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.secondary { background: #1e293b; border-color: #3b4c6b; color: #e2e8f0; }
     button.secondary:hover:not(:disabled) { background: #334155; }
     button.danger { background: #b91c1c; border-color: #dc2626; }
     button.danger:hover:not(:disabled) { background: #991b1b; }
+    button.chip { padding: 6px 10px; font-size: 12px; border-radius: 8px; font-weight: 600; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .muted { color: #94a3b8; font-size: 13px; margin: 6px 0 0; }
     .status { font-weight: 700; color: #93c5fd; }
     .status.ok { color: #4ade80; }
     .status.err { color: #f87171; }
-    .stage { position: relative; background: #000; border-radius: 14px; overflow: hidden; border: 1px solid #26344f; }
+    .stats {
+      margin-left: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: #0b1120;
+      border: 1px solid #26344f;
+      border-radius: 8px;
+      padding: 4px 10px;
+    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 10px; }
+    .stage {
+      position: relative;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #26344f;
+    }
     video {
       width: 100%;
       display: block;
       background: #000;
       aspect-ratio: 16/9;
       object-fit: contain;
-      cursor: none;
+      cursor: default;
       outline: none;
+      touch-action: none;
+      user-select: none;
     }
+    video.hide-cursor { cursor: none; }
     video:focus { box-shadow: inset 0 0 0 2px #3b82f6; }
     .hidden { display: none !important; }
   </style>
@@ -73,16 +101,18 @@
     <header>
       <div>
         <h1>ZEZHAconnect</h1>
-        <p class="muted">Remote Windows control from Chrome. Log in, enter the 9-digit host code, and wait for approval.</p>
+        <p class="muted">Ultra-low-latency remote Windows control from Chrome (one viewer per host).</p>
       </div>
-      <span id="connBadge" class="badge">Disconnected</span>
+      <div class="row">
+        <span id="connBadge" class="badge">Disconnected</span>
+      </div>
     </header>
 
     <div class="card hidden" id="loginCard">
       <h3>Account</h3>
       <div class="row" id="authForm">
-        <input id="email" type="email" placeholder="Email" autocomplete="username">
-        <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+        <input id="email" type="email" placeholder="Email" autocomplete="username" style="width:240px">
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password" style="width:190px">
         <button id="loginBtn">Login</button>
         <button id="signupBtn" class="secondary">Sign up</button>
       </div>
@@ -95,34 +125,57 @@
 
     <div class="card">
       <div class="row">
-        <input id="code" inputmode="numeric" placeholder="9-digit host code" maxlength="11" style="width:185px;letter-spacing:1px;font-weight:600">
-        <input id="name" placeholder="Your name (shown to host)" style="width:200px">
+        <input id="code" inputmode="numeric" placeholder="9-digit host code" maxlength="11" style="width:180px;letter-spacing:1px;font-weight:700">
+        <input id="name" placeholder="Your name" maxlength="40" style="width:220px">
         <button id="connectBtn">Connect</button>
         <button id="disconnectBtn" class="danger" disabled>Disconnect</button>
         <button id="fullscreenBtn" class="secondary" disabled>Fullscreen</button>
         <select id="quality" title="Stream quality">
-          <option value="balanced">Balanced (720p / 30fps)</option>
-          <option value="fast">Fast (Low latency)</option>
-          <option value="clear">Clear (1080p / High bitrate)</option>
+          <option value="balanced" selected>Balanced (1080p / 60fps)</option>
+          <option value="fast">Fast (Low latency / 60fps)</option>
+          <option value="clear">Clear (Sharp text / 10 Mbps)</option>
         </select>
       </div>
-      <p style="margin:10px 0 0">Status: <span id="status" class="status">Idle</span></p>
-      <p class="muted">Click inside the video after connecting to enable keyboard control. Ctrl+Alt+Del and UAC prompts require Phase 2 Windows Service.</p>
+      <div class="row" style="margin-top:10px">
+        <span>Status: <span id="status" class="status">Idle</span></span>
+        <span id="stats" class="stats hidden">-- fps &bull; -- ms</span>
+      </div>
+      <p class="muted">Click inside the screen to type. Use <b>Fullscreen</b> to forward <b>Alt+Tab / Win / Ctrl+W / Esc</b> directly to the remote PC (hold Esc 2s to exit).</p>
+    </div>
+
+    <div class="toolbar" id="shortcutBar">
+      <span class="muted" style="margin:0 4px 0 0">Shortcuts:</span>
+      <button class="secondary chip" data-combo="MetaLeft">Win</button>
+      <button class="secondary chip" data-combo="AltLeft,Tab">Alt+Tab</button>
+      <button class="secondary chip" data-combo="MetaLeft,KeyD">Win+D</button>
+      <button class="secondary chip" data-combo="ControlLeft,KeyC">Ctrl+C</button>
+      <button class="secondary chip" data-combo="ControlLeft,KeyV">Ctrl+V</button>
+      <button class="secondary chip" data-combo="ControlLeft,KeyX">Ctrl+X</button>
+      <button class="secondary chip" data-combo="ControlLeft,KeyZ">Ctrl+Z</button>
+      <button class="secondary chip" data-combo="ControlLeft,KeyA">Ctrl+A</button>
+      <button class="secondary chip" data-combo="ControlLeft,ShiftLeft,Escape">Task Mgr</button>
+      <button class="secondary chip" id="releaseKeysBtn">Release Keys</button>
+      <button class="secondary chip" id="cursorToggleBtn">Cursor: Auto</button>
     </div>
 
     <div class="stage">
-      <video id="remote" autoplay playsinline tabindex="0"></video>
+      <video id="remote" autoplay playsinline muted tabindex="0"></video>
     </div>
   </div>
 
   <script>
     const cfg = window.ZEZHA_CONFIG;
     const $ = (id) => document.getElementById(id);
+    const video = $("remote");
 
     let ws = null;
     let pc = null;
-    let dc = null;
+    let dcMove = null;
+    let dcCtrl = null;
     let pingTimer = null;
+    let statsTimer = null;
+    let prevBytes = 0;
+    let prevTs = 0;
     let iceQueue = [];
     let remoteDescSet = false;
     let lastIceServers = cfg.ICE_SERVERS || [];
@@ -130,6 +183,22 @@
     let userEmail = "";
     let supabaseClient = null;
     let manualDisconnect = false;
+    let isLive = false;
+    let hideCursor = true;
+
+    // Cached layout rect for zero-thrash mouse mapping
+    let cachedRect = null;
+    const heldKeys = new Set();
+
+    // Coalesced pointer move state (flushed on requestAnimationFrame)
+    let pendingMove = null;
+    let moveRaf = 0;
+    let lastSentX = -1;
+    let lastSentY = -1;
+
+    // Fractional wheel accumulator for smooth trackpad & wheel scrolling
+    let wheelAccY = 0;
+    let wheelAccX = 0;
 
     const authEnabled = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 
@@ -142,6 +211,33 @@
     function setBadge(text) {
       $("connBadge").textContent = text;
     }
+
+    function refreshCursor() {
+      if (isLive && hideCursor) video.classList.add("hide-cursor");
+      else video.classList.remove("hide-cursor");
+      $("cursorToggleBtn").textContent = hideCursor ? "Cursor: Remote" : "Cursor: Both";
+    }
+
+    function refreshRect() {
+      cachedRect = video.getBoundingClientRect();
+    }
+
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(refreshRect).observe(video);
+    }
+    window.addEventListener("resize", refreshRect);
+    window.addEventListener("scroll", refreshRect, { passive: true });
+    video.addEventListener("loadedmetadata", refreshRect);
+    document.addEventListener("fullscreenchange", async () => {
+      refreshRect();
+      try {
+        if (document.fullscreenElement) {
+          await navigator.keyboard?.lock?.();
+        } else {
+          navigator.keyboard?.unlock?.();
+        }
+      } catch {}
+    });
 
     function updateAuthUI(session) {
       token = session?.access_token || "";
@@ -158,23 +254,25 @@
       }
     }
 
+    async function doLogin() {
+      $("loginStatus").textContent = "Logging in...";
+      const { error } = await supabaseClient.auth.signInWithPassword({
+        email: $("email").value.trim(),
+        password: $("password").value,
+      });
+      if (error) $("loginStatus").textContent = error.message;
+    }
+
     if (authEnabled && window.supabase) {
       $("loginCard").classList.remove("hidden");
       supabaseClient = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
       supabaseClient.auth.getSession().then(({ data }) => updateAuthUI(data.session));
       supabaseClient.auth.onAuthStateChange((_event, session) => updateAuthUI(session));
 
-      $("loginBtn").onclick = async () => {
-        $("loginStatus").textContent = "Logging in...";
-        const { error } = await supabaseClient.auth.signInWithPassword({
-          email: $("email").value.trim(),
-          password: $("password").value,
-        });
-        if (error) {
-          $("loginStatus").textContent = error.message;
-        }
-      };
-
+      $("loginBtn").onclick = doLogin;
+      $("password").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") doLogin();
+      });
       $("signupBtn").onclick = async () => {
         const email = $("email").value.trim();
         const password = $("password").value;
@@ -184,52 +282,138 @@
         }
         $("loginStatus").textContent = "Creating account...";
         const { data, error } = await supabaseClient.auth.signUp({ email, password });
-        if (error) {
-          $("loginStatus").textContent = error.message;
-        } else if (data.session) {
-          $("loginStatus").textContent = "Account created and logged in.";
-        } else {
-          $("loginStatus").textContent = "Account created. Check your email to confirm, then log in.";
-        }
+        if (error) $("loginStatus").textContent = error.message;
+        else if (data.session) $("loginStatus").textContent = "Account created and logged in.";
+        else $("loginStatus").textContent = "Account created. Check your email to confirm, then log in.";
       };
-
       $("logoutBtn").onclick = async () => {
         await supabaseClient.auth.signOut();
       };
     }
 
-    function stopPing() {
+    function stopTimers() {
       if (pingTimer) {
         clearInterval(pingTimer);
         pingTimer = null;
       }
+      if (statsTimer) {
+        clearInterval(statsTimer);
+        statsTimer = null;
+      }
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      pendingMove = null;
     }
 
     function startPing(sock) {
-      stopPing();
+      if (pingTimer) clearInterval(pingTimer);
       pingTimer = setInterval(() => {
-        if (sock && sock.readyState === WebSocket.OPEN) {
-          sock.send("ping");
-        }
+        if (sock && sock.readyState === WebSocket.OPEN) sock.send("ping");
       }, 25000);
     }
 
-    function sendInput(obj) {
-      if (dc && dc.readyState === "open") {
-        dc.send(JSON.stringify(obj));
+    function startStats() {
+      if (statsTimer) clearInterval(statsTimer);
+      prevBytes = 0;
+      prevTs = 0;
+      $("stats").classList.remove("hidden");
+      statsTimer = setInterval(async () => {
+        if (!pc) return;
+        try {
+          const report = await pc.getStats();
+          let fps = 0, w = 0, h = 0, rttMs = null, mbps = 0, mode = "";
+          let activePairId = null;
+          const pairs = new Map();
+          const locals = new Map();
+          const remotes = new Map();
+
+          report.forEach((s) => {
+            if (s.type === "inbound-rtp" && s.kind === "video") {
+              fps = Math.round(s.framesPerSecond || 0);
+              w = s.frameWidth || video.videoWidth || 0;
+              h = s.frameHeight || video.videoHeight || 0;
+              if (prevTs > 0 && s.bytesReceived >= prevBytes) {
+                const dt = (s.timestamp - prevTs) / 1000;
+                if (dt > 0) mbps = ((s.bytesReceived - prevBytes) * 8) / (dt * 1e6);
+              }
+              prevBytes = s.bytesReceived || 0;
+              prevTs = s.timestamp || 0;
+            } else if (s.type === "transport" && s.selectedCandidatePairId) {
+              activePairId = s.selectedCandidatePairId;
+            } else if (s.type === "candidate-pair") {
+              pairs.set(s.id, s);
+              if (s.nominated && s.state === "succeeded" && !activePairId) activePairId = s.id;
+            } else if (s.type === "local-candidate") {
+              locals.set(s.id, s);
+            } else if (s.type === "remote-candidate") {
+              remotes.set(s.id, s);
+            }
+          });
+
+          const pair = activePairId ? pairs.get(activePairId) : null;
+          if (pair) {
+            if (typeof pair.currentRoundTripTime === "number") {
+              rttMs = Math.round(pair.currentRoundTripTime * 1000);
+            }
+            const lt = locals.get(pair.localCandidateId)?.candidateType;
+            const rt = remotes.get(pair.remoteCandidateId)?.candidateType;
+            mode = (lt === "relay" || rt === "relay") ? "TURN Relay" : "Direct P2P";
+          }
+
+          const parts = [];
+          if (w && h) parts.push(`${w}x${h}`);
+          parts.push(`${fps} fps`);
+          if (mbps > 0) parts.push(`${mbps.toFixed(1)} Mbps`);
+          if (rttMs !== null) parts.push(`${rttMs} ms`);
+          if (mode) parts.push(mode);
+          $("stats").textContent = parts.join(" • ");
+        } catch {}
+      }, 1500);
+    }
+
+    function sendCtrl(obj) {
+      if (dcCtrl && dcCtrl.readyState === "open") {
+        dcCtrl.send(JSON.stringify(obj));
+      }
+    }
+
+    function sendMovePacket(nx, ny) {
+      const ch = (dcMove && dcMove.readyState === "open") ? dcMove : dcCtrl;
+      if (!ch || ch.readyState !== "open") return;
+      if (ch === dcMove) {
+        ch.send(`M,${nx.toFixed(4)},${ny.toFixed(4)}`);
+      } else {
+        ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
       }
     }
 
     function sendQuality() {
-      sendInput({ type: "control:quality", preset: $("quality").value });
+      sendCtrl({ type: "control:quality", preset: $("quality").value });
+    }
+
+    function releaseAllKeys() {
+      heldKeys.clear();
+      sendCtrl({ type: "keys:release" });
     }
 
     function cleanupSession(closeSocket = true) {
-      stopPing();
+      isLive = false;
+      refreshCursor();
+      stopTimers();
+      heldKeys.clear();
+      wheelAccX = 0;
+      wheelAccY = 0;
+      lastSentX = -1;
+      lastSentY = -1;
       iceQueue = [];
       remoteDescSet = false;
-      try { dc?.close(); } catch {}
-      dc = null;
+      try { navigator.keyboard?.unlock?.(); } catch {}
+      try { dcMove?.close(); } catch {}
+      try { dcCtrl?.close(); } catch {}
+      dcMove = null;
+      dcCtrl = null;
       try { pc?.close(); } catch {}
       pc = null;
       if (closeSocket && ws) {
@@ -238,7 +422,8 @@
         old.onopen = old.onmessage = old.onerror = old.onclose = null;
         try { old.close(1000, "Client closed"); } catch {}
       }
-      $("remote").srcObject = null;
+      video.srcObject = null;
+      $("stats").classList.add("hidden");
       $("connectBtn").disabled = false;
       $("disconnectBtn").disabled = true;
       $("fullscreenBtn").disabled = true;
@@ -265,29 +450,53 @@
       const servers = Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : lastIceServers;
       lastIceServers = servers;
 
-      pc = new RTCPeerConnection({ iceServers: servers });
+      pc = new RTCPeerConnection({
+        iceServers: servers,
+        bundlePolicy: "max-bundle",
+        rtcpMuxPolicy: "require",
+      });
+
       pc.ontrack = (e) => {
-        $("remote").srcObject = e.streams[0];
+        try {
+          if (e.receiver) {
+            if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0;
+            if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0;
+          }
+        } catch {}
+        video.srcObject = e.streams[0];
+        video.play().catch(() => {});
+        isLive = true;
+        refreshCursor();
+        refreshRect();
         $("fullscreenBtn").disabled = false;
         setStatus("Connected — live screen", "ok");
         setBadge("Live");
+        startStats();
       };
+
       pc.ondatachannel = (e) => {
-        dc = e.channel;
-        dc.onopen = () => {
-          setStatus("Connected — full control ready", "ok");
-          setBadge("Live + Control");
-          sendQuality();
-        };
-        dc.onclose = () => {
-          if (pc) setStatus("Control channel closed");
-        };
+        const ch = e.channel;
+        if (ch.label === "input-move") {
+          dcMove = ch;
+        } else {
+          dcCtrl = ch;
+          dcCtrl.onopen = () => {
+            setStatus("Connected — full control ready", "ok");
+            setBadge("Live + Control");
+            sendQuality();
+          };
+          dcCtrl.onclose = () => {
+            if (pc) setStatus("Control channel closed");
+          };
+        }
       };
+
       pc.onicecandidate = (e) => {
         if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate }));
         }
       };
+
       pc.onconnectionstatechange = () => {
         const s = pc?.connectionState;
         if (!s) return;
@@ -310,7 +519,7 @@
       return u.toString();
     }
 
-    $("connectBtn").onclick = async () => {
+    async function doConnect() {
       const code = $("code").value.replace(/\D/g, "");
       if (code.length !== 9) {
         setStatus("Enter a valid 9-digit host code.", "err");
@@ -395,16 +604,22 @@
 
       sock.onclose = () => {
         if (ws !== sock) return;
-        stopPing();
+        stopTimers();
         if (!manualDisconnect && !pc) {
           cleanupSession(false);
           ws = null;
         }
       };
-    };
+    }
+
+    $("connectBtn").onclick = doConnect;
+    $("code").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") doConnect();
+    });
 
     $("disconnectBtn").onclick = () => {
       manualDisconnect = true;
+      releaseAllKeys();
       try {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "session:end" }));
@@ -415,17 +630,32 @@
     };
 
     $("fullscreenBtn").onclick = () => {
-      const target = $("remote");
-      if (target.requestFullscreen) target.requestFullscreen();
+      if (video.requestFullscreen) video.requestFullscreen();
     };
 
     $("quality").onchange = () => sendQuality();
 
-    const video = $("remote");
-    let lastMove = 0;
+    $("shortcutBar").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-combo]");
+      if (!btn) return;
+      const keys = btn.dataset.combo.split(",");
+      sendCtrl({ type: "key:combo", keys });
+      video.focus();
+    });
+
+    $("releaseKeysBtn").onclick = () => {
+      releaseAllKeys();
+      video.focus();
+    };
+
+    $("cursorToggleBtn").onclick = () => {
+      hideCursor = !hideCursor;
+      refreshCursor();
+      video.focus();
+    };
 
     function pos(e) {
-      const r = video.getBoundingClientRect();
+      const r = cachedRect || video.getBoundingClientRect();
       const vw = video.videoWidth || 16;
       const vh = video.videoHeight || 9;
       const scale = Math.min(r.width / vw, r.height / vh);
@@ -439,38 +669,108 @@
       };
     }
 
-    video.addEventListener("mousemove", (e) => {
-      const now = performance.now();
-      if (now - lastMove < 16) return;
-      lastMove = now;
-      sendInput({ type: "mouse:move", ...pos(e) });
+    function queueMove(p) {
+      pendingMove = p;
+      if (!moveRaf) {
+        moveRaf = requestAnimationFrame(() => {
+          moveRaf = 0;
+          if (!pendingMove) return;
+          const { x, y } = pendingMove;
+          pendingMove = null;
+          if (Math.abs(x - lastSentX) < 0.0002 && Math.abs(y - lastSentY) < 0.0002) return;
+          lastSentX = x;
+          lastSentY = y;
+          sendMovePacket(x, y);
+        });
+      }
+    }
+
+    video.addEventListener("pointermove", (e) => {
+      if (!isLive) return;
+      queueMove(pos(e));
     });
-    video.addEventListener("mousedown", (e) => {
+
+    function cancelPendingMove() {
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      pendingMove = null;
+    }
+
+    video.addEventListener("pointerdown", (e) => {
+      if (!isLive) return;
+      e.preventDefault();
       video.focus();
-      sendInput({ type: "mouse:down", button: e.button, ...pos(e) });
+      cancelPendingMove();
+      try { video.setPointerCapture(e.pointerId); } catch {}
+      const p = pos(e);
+      lastSentX = p.x;
+      lastSentY = p.y;
+      sendCtrl({ type: "mouse:down", button: e.button, x: p.x, y: p.y });
     });
-    video.addEventListener("mouseup", (e) => {
-      sendInput({ type: "mouse:up", button: e.button, ...pos(e) });
+
+    video.addEventListener("pointerup", (e) => {
+      if (!isLive) return;
+      e.preventDefault();
+      cancelPendingMove();
+      try { video.releasePointerCapture(e.pointerId); } catch {}
+      const p = pos(e);
+      lastSentX = p.x;
+      lastSentY = p.y;
+      sendCtrl({ type: "mouse:up", button: e.button, x: p.x, y: p.y });
     });
+
+    video.addEventListener("pointercancel", () => {
+      if (isLive) releaseAllKeys();
+    });
+
     video.addEventListener(
       "wheel",
       (e) => {
+        if (!isLive) return;
         e.preventDefault();
-        sendInput({ type: "mouse:wheel", deltaY: e.deltaY, ...pos(e) });
+        const factor = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 120 : 1;
+        wheelAccY += e.deltaY * factor;
+        wheelAccX += e.deltaX * factor;
+
+        // Convert pixels -> Windows WHEEL_DELTA (120 per ~100px notch); keep fractional remainder
+        const dy = Math.trunc((-wheelAccY * 120) / 100);
+        const dx = Math.trunc((wheelAccX * 120) / 100);
+        if (dy !== 0) wheelAccY += (dy * 100) / 120;
+        if (dx !== 0) wheelAccX -= (dx * 100) / 120;
+
+        if (dy !== 0 || dx !== 0) {
+          sendCtrl({ type: "mouse:wheel", dy, dx });
+        }
       },
       { passive: false }
     );
+
     video.addEventListener("contextmenu", (e) => e.preventDefault());
+
     video.addEventListener("keydown", (e) => {
+      if (!isLive) return;
       e.preventDefault();
-      sendInput({ type: "key:down", code: e.code, key: e.key });
+      e.stopPropagation();
+      heldKeys.add(e.code);
+      sendCtrl({ type: "key:down", code: e.code, key: e.key });
     });
+
     video.addEventListener("keyup", (e) => {
+      if (!isLive) return;
       e.preventDefault();
-      sendInput({ type: "key:up", code: e.code, key: e.key });
+      e.stopPropagation();
+      heldKeys.delete(e.code);
+      sendCtrl({ type: "key:up", code: e.code, key: e.key });
     });
+
     video.addEventListener("blur", () => {
-      sendInput({ type: "keys:release" });
+      if (heldKeys.size > 0) releaseAllKeys();
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && heldKeys.size > 0) releaseAllKeys();
     });
   </script>
 </body>
