@@ -1,0 +1,427 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ZEZHAconnect Host</title>
+  <script src="config.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+      background: #0b1120;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 20px;
+    }
+    .card {
+      background: #131c31;
+      border: 1px solid #26344f;
+      border-radius: 18px;
+      padding: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .code {
+      font-size: 40px;
+      font-weight: 900;
+      letter-spacing: 4px;
+      color: #93c5fd;
+      margin: 14px 0;
+      user-select: all;
+    }
+    button {
+      font: inherit;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid #3b82f6;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      margin: 4px 4px 4px 0;
+    }
+    button.secondary { background: #1e293b; border-color: #475569; }
+    button.danger { background: #b91c1c; border-color: #dc2626; }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #3b4c6b;
+      background: #0b1120;
+      color: #e2e8f0;
+      margin: 6px 0;
+      font: inherit;
+    }
+    .approval {
+      background: #1e293b;
+      border: 1px solid #3b82f6;
+      border-radius: 12px;
+      padding: 14px;
+      margin: 12px 0;
+    }
+    .muted { color: #94a3b8; font-size: 13px; }
+    .status-ok { color: #4ade80; }
+    .status-err { color: #f87171; }
+    .divider { border: 0; border-top: 1px solid #26344f; margin: 16px 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>ZEZHAconnect Host</h1>
+    <p class="muted">Keep this app open and connected to the internet. Share the 9-digit code with your viewer.</p>
+
+    <div class="code" id="code">--- --- ---</div>
+    <p>Status: <b id="status">Starting...</b></p>
+
+    <div id="approval" class="approval" style="display:none">
+      <h3 id="approvalText" style="margin:0 0 10px"></h3>
+      <button id="allow">Allow control</button>
+      <button id="reject" class="secondary">Reject</button>
+    </div>
+
+    <div style="margin:10px 0">
+      <button id="copyCode" class="secondary">Copy code</button>
+      <button id="stop" class="danger">Stop session</button>
+    </div>
+
+    <hr class="divider">
+
+    <label class="muted" for="serverUrl">Signaling server URL</label>
+    <input id="serverUrl" placeholder="wss://zezhaconnect-signal.zezhaconnect.workers.dev/ws">
+    <button id="reconnect" class="secondary">Save server &amp; reconnect</button>
+
+    <p class="muted" style="margin-top:14px">MVP: live screen, mouse, scroll, keyboard &amp; quality control. Admin/UAC prompts and Ctrl+Alt+Del require Phase 2 Windows Service.</p>
+  </div>
+
+  <script>
+    const cfg = window.ZEZHA_AGENT_CONFIG;
+    const saved = localStorage.getItem("zezh_server");
+    if (saved && saved !== "ws://localhost:10000/ws") {
+      cfg.SIGNALING_URL = saved;
+    }
+
+    const $ = (id) => document.getElementById(id);
+    let ws = null;
+    let pc = null;
+    let dc = null;
+    let stream = null;
+    let videoSender = null;
+    let reconnectTimer = null;
+    let pingTimer = null;
+    let iceQueue = [];
+    let remoteDescSet = false;
+    let currentCode = "";
+    let screenInfo = { offsetX: 0, offsetY: 0, width: 1920, height: 1080 };
+
+    function setStatus(text, kind = "") {
+      const el = $("status");
+      el.textContent = text;
+      el.className = kind === "ok" ? "status-ok" : kind === "err" ? "status-err" : "";
+    }
+
+    function stopTimers() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (pingTimer) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    }
+
+    function cleanupMedia() {
+      iceQueue = [];
+      remoteDescSet = false;
+      try { window.zezhAgent.input("RELEASEALL"); } catch {}
+      try { dc?.close(); } catch {}
+      dc = null;
+      try { pc?.close(); } catch {}
+      pc = null;
+      videoSender = null;
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      $("approval").style.display = "none";
+    }
+
+    const vkMap = {
+      Backspace: 8, Tab: 9, Enter: 13, ShiftLeft: 160, ShiftRight: 161,
+      ControlLeft: 162, ControlRight: 163, AltLeft: 164, AltRight: 165,
+      Pause: 19, CapsLock: 20, Escape: 27, Space: 32,
+      PageUp: 33, PageDown: 34, End: 35, Home: 36,
+      ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+      PrintScreen: 44, Insert: 45, Delete: 46,
+      MetaLeft: 91, MetaRight: 92, ContextMenu: 93,
+      NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109,
+      NumpadDecimal: 110, NumpadDivide: 111, NumpadEnter: 13,
+      NumLock: 144, ScrollLock: 145,
+      Minus: 189, Equal: 187, BracketLeft: 219, BracketRight: 221,
+      Backslash: 220, Semicolon: 186, Quote: 222, Comma: 188,
+      Period: 190, Slash: 191, Backquote: 192,
+    };
+
+    const extendedKeys = new Set([
+      "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown",
+      "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
+      "ControlRight", "AltRight", "MetaLeft", "MetaRight", "ContextMenu",
+      "NumpadEnter", "NumpadDivide", "NumLock", "PrintScreen",
+    ]);
+
+    function vk(code) {
+      if (vkMap[code]) return vkMap[code];
+      if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
+      if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
+      if (/^Numpad[0-9]$/.test(code)) return 96 + parseInt(code.slice(6), 10);
+      if (/^F([1-9]|1[0-2])$/.test(code)) return 111 + parseInt(code.slice(1), 10);
+      return 0;
+    }
+
+    async function applyQuality(preset) {
+      if (!videoSender) return;
+      const presets = {
+        fast: { maxBitrate: 1200000, maxFramerate: 24, scaleResolutionDownBy: 1.5 },
+        balanced: { maxBitrate: 3000000, maxFramerate: 30, scaleResolutionDownBy: 1.25 },
+        clear: { maxBitrate: 6000000, maxFramerate: 30, scaleResolutionDownBy: 1.0 },
+      };
+      const target = presets[preset] || presets.balanced;
+      try {
+        const params = videoSender.getParameters();
+        if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+        params.encodings[0].maxBitrate = target.maxBitrate;
+        params.encodings[0].maxFramerate = target.maxFramerate;
+        params.encodings[0].scaleResolutionDownBy = target.scaleResolutionDownBy;
+        await videoSender.setParameters(params);
+      } catch {}
+    }
+
+    function handleInput(m) {
+      if (m.type === "control:quality") {
+        applyQuality(m.preset);
+        return;
+      }
+      if (m.type === "keys:release") {
+        window.zezhAgent.input("RELEASEALL");
+        return;
+      }
+      const nx = Math.max(0, Math.min(1, Number(m.x) || 0));
+      const ny = Math.max(0, Math.min(1, Number(m.y) || 0));
+      const x = Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1));
+      const y = Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1));
+
+      if (m.type === "mouse:move") window.zezhAgent.input(`MOVE ${x} ${y}`);
+      else if (m.type === "mouse:down") window.zezhAgent.input(`DOWN ${Number(m.button) || 0} ${x} ${y}`);
+      else if (m.type === "mouse:up") window.zezhAgent.input(`UP ${Number(m.button) || 0} ${x} ${y}`);
+      else if (m.type === "mouse:wheel") {
+        const delta = m.deltaY > 0 ? -120 : 120;
+        window.zezhAgent.input(`WHEEL ${delta}`);
+      } else if (m.type === "key:down") {
+        const v = vk(m.code);
+        if (v) window.zezhAgent.input(`KEYDOWN ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
+      } else if (m.type === "key:up") {
+        const v = vk(m.code);
+        if (v) window.zezhAgent.input(`KEYUP ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
+      }
+    }
+
+    async function flushIceQueue() {
+      if (!pc || !remoteDescSet) return;
+      while (iceQueue.length > 0) {
+        const cand = iceQueue.shift();
+        try {
+          await pc.addIceCandidate(cand);
+        } catch {}
+      }
+    }
+
+    async function startSession(iceServers) {
+      cleanupMedia();
+      try {
+        screenInfo = await window.zezhAgent.getScreenSource();
+        if (!screenInfo?.sourceId) {
+          setStatus("Could not access primary screen.", "err");
+          return;
+        }
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            mandatory: {
+              chromeMediaSource: "desktop",
+              chromeMediaSourceId: screenInfo.sourceId,
+              maxWidth: 1920,
+              maxHeight: 1080,
+              maxFrameRate: 30,
+            },
+          },
+        });
+        const servers = Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : cfg.ICE_SERVERS;
+        pc = new RTCPeerConnection({ iceServers: servers });
+        const track = stream.getVideoTracks()[0];
+        videoSender = pc.addTrack(track, stream);
+
+        dc = pc.createDataChannel("input");
+        dc.onmessage = (e) => {
+          try {
+            handleInput(JSON.parse(e.data));
+          } catch {}
+        };
+        dc.onclose = () => {
+          try { window.zezhAgent.input("RELEASEALL"); } catch {}
+        };
+        pc.onicecandidate = (e) => {
+          if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate }));
+          }
+        };
+        pc.onconnectionstatechange = () => {
+          const s = pc?.connectionState;
+          if (!s) return;
+          if (s === "connected") setStatus("Connected — viewer has control", "ok");
+          else if (s === "failed" || s === "disconnected") setStatus("Connection: " + s, "err");
+          else setStatus("Connection: " + s);
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "signal:offer", data: offer }));
+          setStatus("Offer sent, connecting...");
+        }
+      } catch (err) {
+        setStatus("Capture error: " + (err?.message || err), "err");
+        cleanupMedia();
+      }
+    }
+
+    function buildHostUrl(base) {
+      const u = new URL(base);
+      u.searchParams.set("role", "host");
+      return u.toString();
+    }
+
+    function connect() {
+      stopTimers();
+      if (ws) {
+        const old = ws;
+        ws = null;
+        old.onopen = old.onmessage = old.onerror = old.onclose = null;
+        try { old.close(1000, "Reconnecting"); } catch {}
+      }
+
+      let targetUrl;
+      try {
+        targetUrl = buildHostUrl(cfg.SIGNALING_URL);
+      } catch {
+        setStatus("Invalid signaling server URL.", "err");
+        return;
+      }
+
+      setStatus("Connecting to server...");
+      const sock = new WebSocket(targetUrl);
+      ws = sock;
+
+      sock.onopen = () => {
+        if (ws !== sock) return;
+        pingTimer = setInterval(() => {
+          if (ws === sock && sock.readyState === WebSocket.OPEN) sock.send("ping");
+        }, 25000);
+        // Send host:register for Render server backward compatibility; Worker ignores it idempotently
+        sock.send(JSON.stringify({ type: "host:register" }));
+      };
+
+      sock.onmessage = async (e) => {
+        if (ws !== sock || e.data === "pong" || e.data === "ping") return;
+        let m;
+        try {
+          m = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (m.type === "host:registered") {
+          currentCode = m.code;
+          $("code").textContent = m.code.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
+          setStatus("Online — waiting for viewer", "ok");
+        } else if (m.type === "host:approval-request") {
+          const who = m.viewerEmail ? `${m.viewerName || "Viewer"} (${m.viewerEmail})` : (m.viewerName || "Viewer");
+          $("approvalText").textContent = `${who} wants full control. Allow?`;
+          $("approval").style.display = "block";
+          setStatus("Approval requested");
+        } else if (m.type === "host:approved") {
+          await startSession(m.iceServers);
+        } else if (m.type === "signal:answer" && pc) {
+          await pc.setRemoteDescription(m.data);
+          remoteDescSet = true;
+          await flushIceQueue();
+        } else if (m.type === "signal:ice") {
+          if (pc && remoteDescSet) {
+            await pc.addIceCandidate(m.data).catch(() => {});
+          } else {
+            iceQueue.push(m.data);
+          }
+        } else if (m.type === "session:end") {
+          cleanupMedia();
+          setStatus((m.message || "Session ended") + " — waiting for viewer");
+        } else if (m.type === "error") {
+          setStatus("Error: " + m.message, "err");
+        }
+      };
+
+      sock.onerror = () => {
+        if (ws !== sock) return;
+        setStatus("Server error. Check signaling URL.", "err");
+      };
+
+      sock.onclose = () => {
+        if (ws !== sock) return;
+        stopTimers();
+        cleanupMedia();
+        setStatus("Disconnected — retrying in 3s...");
+        reconnectTimer = setTimeout(connect, 3000);
+      };
+    }
+
+    $("allow").onclick = () => {
+      $("approval").style.display = "none";
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        setStatus("Preparing session...");
+        ws.send(JSON.stringify({ type: "host:approve" }));
+      }
+    };
+
+    $("reject").onclick = () => {
+      $("approval").style.display = "none";
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "host:reject" }));
+      }
+      setStatus("Rejected — waiting for viewer");
+    };
+
+    $("stop").onclick = () => {
+      try {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "session:end" }));
+        }
+      } catch {}
+      cleanupMedia();
+      setStatus("Stopped — waiting for viewer");
+    };
+
+    $("copyCode").onclick = async () => {
+      if (!currentCode) return;
+      try {
+        await navigator.clipboard.writeText(currentCode);
+        setStatus("Code copied!", "ok");
+      } catch {}
+    };
+
+    $("serverUrl").value = cfg.SIGNALING_URL;
+    $("reconnect").onclick = () => {
+      cfg.SIGNALING_URL = $("serverUrl").value.trim();
+      localStorage.setItem("zezh_server", cfg.SIGNALING_URL);
+      connect();
+    };
+
+    connect();
+  </script>
+</body>
+</html>

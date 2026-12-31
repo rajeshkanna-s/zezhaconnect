@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: zezhaconnect-server
+    runtime: node
+    rootDir: apps/server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: REQUIRE_AUTH
+        value: "false"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false

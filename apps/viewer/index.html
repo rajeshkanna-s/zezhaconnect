@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ZEZHAconnect Viewer</title>
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: #0b1120;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1280px; margin: auto; padding: 18px; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #1e293b; border: 1px solid #334155; color: #93c5fd; }
+    .card {
+      background: #131c31;
+      border: 1px solid #26344f;
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin: 14px 0;
+    }
+    .card h3 { margin: 0 0 10px 0; font-size: 16px; }
+    input, button, select {
+      font: inherit;
+      padding: 10px 13px;
+      border-radius: 10px;
+      border: 1px solid #3b4c6b;
+      background: #0b1120;
+      color: #e2e8f0;
+    }
+    input:focus, select:focus { outline: 2px solid #3b82f6; border-color: transparent; }
+    button {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #1d4ed8; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: #1e293b; border-color: #3b4c6b; color: #e2e8f0; }
+    button.secondary:hover:not(:disabled) { background: #334155; }
+    button.danger { background: #b91c1c; border-color: #dc2626; }
+    button.danger:hover:not(:disabled) { background: #991b1b; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .muted { color: #94a3b8; font-size: 13px; margin: 6px 0 0; }
+    .status { font-weight: 700; color: #93c5fd; }
+    .status.ok { color: #4ade80; }
+    .status.err { color: #f87171; }
+    .stage { position: relative; background: #000; border-radius: 14px; overflow: hidden; border: 1px solid #26344f; }
+    video {
+      width: 100%;
+      display: block;
+      background: #000;
+      aspect-ratio: 16/9;
+      object-fit: contain;
+      cursor: none;
+      outline: none;
+    }
+    video:focus { box-shadow: inset 0 0 0 2px #3b82f6; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>ZEZHAconnect</h1>
+        <p class="muted">Remote Windows control from Chrome. Log in, enter the 9-digit host code, and wait for approval.</p>
+      </div>
+      <span id="connBadge" class="badge">Disconnected</span>
+    </header>
+
+    <div class="card hidden" id="loginCard">
+      <h3>Account</h3>
+      <div class="row" id="authForm">
+        <input id="email" type="email" placeholder="Email" autocomplete="username">
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+        <button id="loginBtn">Login</button>
+        <button id="signupBtn" class="secondary">Sign up</button>
+      </div>
+      <div class="row hidden" id="authUserRow">
+        <span class="status ok" id="userEmail"></span>
+        <button id="logoutBtn" class="secondary">Logout</button>
+      </div>
+      <p class="muted" id="loginStatus">Checking session...</p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="code" inputmode="numeric" placeholder="9-digit host code" maxlength="11" style="width:185px;letter-spacing:1px;font-weight:600">
+        <input id="name" placeholder="Your name (shown to host)" style="width:200px">
+        <button id="connectBtn">Connect</button>
+        <button id="disconnectBtn" class="danger" disabled>Disconnect</button>
+        <button id="fullscreenBtn" class="secondary" disabled>Fullscreen</button>
+        <select id="quality" title="Stream quality">
+          <option value="balanced">Balanced (720p / 30fps)</option>
+          <option value="fast">Fast (Low latency)</option>
+          <option value="clear">Clear (1080p / High bitrate)</option>
+        </select>
+      </div>
+      <p style="margin:10px 0 0">Status: <span id="status" class="status">Idle</span></p>
+      <p class="muted">Click inside the video after connecting to enable keyboard control. Ctrl+Alt+Del and UAC prompts require Phase 2 Windows Service.</p>
+    </div>
+
+    <div class="stage">
+      <video id="remote" autoplay playsinline tabindex="0"></video>
+    </div>
+  </div>
+
+  <script>
+    const cfg = window.ZEZHA_CONFIG;
+    const $ = (id) => document.getElementById(id);
+
+    let ws = null;
+    let pc = null;
+    let dc = null;
+    let pingTimer = null;
+    let iceQueue = [];
+    let remoteDescSet = false;
+    let lastIceServers = cfg.ICE_SERVERS || [];
+    let token = "";
+    let userEmail = "";
+    let supabaseClient = null;
+    let manualDisconnect = false;
+
+    const authEnabled = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
+
+    function setStatus(text, kind = "") {
+      const el = $("status");
+      el.textContent = text;
+      el.className = "status" + (kind ? " " + kind : "");
+    }
+
+    function setBadge(text) {
+      $("connBadge").textContent = text;
+    }
+
+    function updateAuthUI(session) {
+      token = session?.access_token || "";
+      userEmail = session?.user?.email || "";
+      if (token) {
+        $("authForm").classList.add("hidden");
+        $("authUserRow").classList.remove("hidden");
+        $("userEmail").textContent = "Logged in as " + userEmail;
+        $("loginStatus").textContent = "Ready to connect.";
+      } else {
+        $("authForm").classList.remove("hidden");
+        $("authUserRow").classList.add("hidden");
+        $("loginStatus").textContent = "Please log in before connecting.";
+      }
+    }
+
+    if (authEnabled && window.supabase) {
+      $("loginCard").classList.remove("hidden");
+      supabaseClient = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+      supabaseClient.auth.getSession().then(({ data }) => updateAuthUI(data.session));
+      supabaseClient.auth.onAuthStateChange((_event, session) => updateAuthUI(session));
+
+      $("loginBtn").onclick = async () => {
+        $("loginStatus").textContent = "Logging in...";
+        const { error } = await supabaseClient.auth.signInWithPassword({
+          email: $("email").value.trim(),
+          password: $("password").value,
+        });
+        if (error) {
+          $("loginStatus").textContent = error.message;
+        }
+      };
+
+      $("signupBtn").onclick = async () => {
+        const email = $("email").value.trim();
+        const password = $("password").value;
+        if (!email || password.length < 6) {
+          $("loginStatus").textContent = "Enter email and password (6+ chars).";
+          return;
+        }
+        $("loginStatus").textContent = "Creating account...";
+        const { data, error } = await supabaseClient.auth.signUp({ email, password });
+        if (error) {
+          $("loginStatus").textContent = error.message;
+        } else if (data.session) {
+          $("loginStatus").textContent = "Account created and logged in.";
+        } else {
+          $("loginStatus").textContent = "Account created. Check your email to confirm, then log in.";
+        }
+      };
+
+      $("logoutBtn").onclick = async () => {
+        await supabaseClient.auth.signOut();
+      };
+    }
+
+    function stopPing() {
+      if (pingTimer) {
+        clearInterval(pingTimer);
+        pingTimer = null;
+      }
+    }
+
+    function startPing(sock) {
+      stopPing();
+      pingTimer = setInterval(() => {
+        if (sock && sock.readyState === WebSocket.OPEN) {
+          sock.send("ping");
+        }
+      }, 25000);
+    }
+
+    function sendInput(obj) {
+      if (dc && dc.readyState === "open") {
+        dc.send(JSON.stringify(obj));
+      }
+    }
+
+    function sendQuality() {
+      sendInput({ type: "control:quality", preset: $("quality").value });
+    }
+
+    function cleanupSession(closeSocket = true) {
+      stopPing();
+      iceQueue = [];
+      remoteDescSet = false;
+      try { dc?.close(); } catch {}
+      dc = null;
+      try { pc?.close(); } catch {}
+      pc = null;
+      if (closeSocket && ws) {
+        const old = ws;
+        ws = null;
+        old.onopen = old.onmessage = old.onerror = old.onclose = null;
+        try { old.close(1000, "Client closed"); } catch {}
+      }
+      $("remote").srcObject = null;
+      $("connectBtn").disabled = false;
+      $("disconnectBtn").disabled = true;
+      $("fullscreenBtn").disabled = true;
+      setBadge("Disconnected");
+    }
+
+    async function flushIceQueue() {
+      if (!pc || !remoteDescSet) return;
+      while (iceQueue.length > 0) {
+        const cand = iceQueue.shift();
+        try {
+          await pc.addIceCandidate(cand);
+        } catch {}
+      }
+    }
+
+    function setupPeer(iceServers) {
+      if (pc) {
+        try { pc.close(); } catch {}
+        pc = null;
+      }
+      iceQueue = [];
+      remoteDescSet = false;
+      const servers = Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : lastIceServers;
+      lastIceServers = servers;
+
+      pc = new RTCPeerConnection({ iceServers: servers });
+      pc.ontrack = (e) => {
+        $("remote").srcObject = e.streams[0];
+        $("fullscreenBtn").disabled = false;
+        setStatus("Connected — live screen", "ok");
+        setBadge("Live");
+      };
+      pc.ondatachannel = (e) => {
+        dc = e.channel;
+        dc.onopen = () => {
+          setStatus("Connected — full control ready", "ok");
+          setBadge("Live + Control");
+          sendQuality();
+        };
+        dc.onclose = () => {
+          if (pc) setStatus("Control channel closed");
+        };
+      };
+      pc.onicecandidate = (e) => {
+        if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate }));
+        }
+      };
+      pc.onconnectionstatechange = () => {
+        const s = pc?.connectionState;
+        if (!s) return;
+        if (s === "connected") {
+          setStatus("Connected — live screen", "ok");
+          setBadge("Live");
+        } else if (s === "failed" || s === "disconnected") {
+          setStatus("Connection " + s + " — check network or retry", "err");
+          setBadge(s);
+        } else {
+          setStatus("Connection: " + s);
+        }
+      };
+    }
+
+    function buildSignalingUrl(code) {
+      const u = new URL(cfg.SIGNALING_URL);
+      u.searchParams.set("role", "viewer");
+      u.searchParams.set("code", code);
+      return u.toString();
+    }
+
+    $("connectBtn").onclick = async () => {
+      const code = $("code").value.replace(/\D/g, "");
+      if (code.length !== 9) {
+        setStatus("Enter a valid 9-digit host code.", "err");
+        return;
+      }
+
+      if (authEnabled && supabaseClient) {
+        const { data } = await supabaseClient.auth.getSession();
+        token = data.session?.access_token || "";
+        if (!token) {
+          setStatus("Please log in first.", "err");
+          return;
+        }
+      }
+
+      cleanupSession(true);
+      manualDisconnect = false;
+      $("connectBtn").disabled = true;
+      $("disconnectBtn").disabled = false;
+      setStatus("Connecting to signaling server...");
+      setBadge("Connecting");
+
+      const sock = new WebSocket(buildSignalingUrl(code));
+      ws = sock;
+
+      sock.onopen = () => {
+        startPing(sock);
+        sock.send(
+          JSON.stringify({
+            type: "viewer:join",
+            code,
+            token,
+            viewerName: $("name").value.trim() || userEmail || "Viewer",
+          })
+        );
+      };
+
+      sock.onmessage = async (e) => {
+        if (e.data === "pong" || e.data === "ping") return;
+        let m;
+        try {
+          m = JSON.parse(e.data);
+        } catch {
+          return;
+        }
+        if (m.type === "viewer:waiting") {
+          setStatus(m.message || "Waiting for host approval...");
+          setBadge("Waiting Approval");
+        } else if (m.type === "viewer:approved") {
+          setStatus("Approved — starting WebRTC stream...");
+          setBadge("Negotiating");
+          setupPeer(m.iceServers);
+        } else if (m.type === "signal:offer") {
+          if (!pc) setupPeer(lastIceServers);
+          await pc.setRemoteDescription(m.data);
+          remoteDescSet = true;
+          await flushIceQueue();
+          const ans = await pc.createAnswer();
+          await pc.setLocalDescription(ans);
+          if (sock.readyState === WebSocket.OPEN) {
+            sock.send(JSON.stringify({ type: "signal:answer", data: ans }));
+          }
+        } else if (m.type === "signal:ice") {
+          if (pc && remoteDescSet) {
+            await pc.addIceCandidate(m.data).catch(() => {});
+          } else {
+            iceQueue.push(m.data);
+          }
+        } else if (m.type === "error") {
+          setStatus("Error: " + m.message, "err");
+          cleanupSession(true);
+        } else if (m.type === "session:end") {
+          setStatus(m.message || "Session ended");
+          cleanupSession(true);
+        }
+      };
+
+      sock.onerror = () => {
+        setStatus("Server connection error. Check signaling server status.", "err");
+        setBadge("Error");
+      };
+
+      sock.onclose = () => {
+        if (ws !== sock) return;
+        stopPing();
+        if (!manualDisconnect && !pc) {
+          cleanupSession(false);
+          ws = null;
+        }
+      };
+    };
+
+    $("disconnectBtn").onclick = () => {
+      manualDisconnect = true;
+      try {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "session:end" }));
+        }
+      } catch {}
+      cleanupSession(true);
+      setStatus("Disconnected");
+    };
+
+    $("fullscreenBtn").onclick = () => {
+      const target = $("remote");
+      if (target.requestFullscreen) target.requestFullscreen();
+    };
+
+    $("quality").onchange = () => sendQuality();
+
+    const video = $("remote");
+    let lastMove = 0;
+
+    function pos(e) {
+      const r = video.getBoundingClientRect();
+      const vw = video.videoWidth || 16;
+      const vh = video.videoHeight || 9;
+      const scale = Math.min(r.width / vw, r.height / vh);
+      const w = vw * scale;
+      const h = vh * scale;
+      const x = (e.clientX - r.left - (r.width - w) / 2) / w;
+      const y = (e.clientY - r.top - (r.height - h) / 2) / h;
+      return {
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y)),
+      };
+    }
+
+    video.addEventListener("mousemove", (e) => {
+      const now = performance.now();
+      if (now - lastMove < 16) return;
+      lastMove = now;
+      sendInput({ type: "mouse:move", ...pos(e) });
+    });
+    video.addEventListener("mousedown", (e) => {
+      video.focus();
+      sendInput({ type: "mouse:down", button: e.button, ...pos(e) });
+    });
+    video.addEventListener("mouseup", (e) => {
+      sendInput({ type: "mouse:up", button: e.button, ...pos(e) });
+    });
+    video.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        sendInput({ type: "mouse:wheel", deltaY: e.deltaY, ...pos(e) });
+      },
+      { passive: false }
+    );
+    video.addEventListener("contextmenu", (e) => e.preventDefault());
+    video.addEventListener("keydown", (e) => {
+      e.preventDefault();
+      sendInput({ type: "key:down", code: e.code, key: e.key });
+    });
+    video.addEventListener("keyup", (e) => {
+      e.preventDefault();
+      sendInput({ type: "key:up", code: e.code, key: e.key });
+    });
+    video.addEventListener("blur", () => {
+      sendInput({ type: "keys:release" });
+    });
+  </script>
+</body>
+</html>

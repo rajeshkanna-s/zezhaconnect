@@ -1,0 +1,38 @@
+{
+  "name": "zezhaconnect-windows-agent",
+  "version": "1.0.0",
+  "description": "ZEZHAconnect Windows 64-bit host agent",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win64": "electron-builder --win zip --x64",
+    "pack:win64": "electron-builder --win dir --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.zezhaconnect.agent",
+    "productName": "ZEZHAconnect",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    }
+  }
+}

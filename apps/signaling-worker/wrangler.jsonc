@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "zezhaconnect-signal",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-31",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SIGNAL_ROOM",
+        "class_name": "SignalRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "SignalRoom"
+      ]
+    }
+  ],
+  "vars": {
+    "REQUIRE_AUTH": "true",
+    "SUPABASE_URL": "https://cysqjtlpzencbcvbhpzw.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_RY7FjiqkzZKmDuWJAXx2EQ_Ps0TR3dV"
+  }
+}
