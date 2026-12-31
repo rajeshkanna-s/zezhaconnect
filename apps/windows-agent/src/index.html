@@ -105,7 +105,7 @@
 <body>
   <div class="card">
     <h1>ZEZHAconnect Host</h1>
-    <span class="pill" id="idPill">v2.0 &bull; Phase 2 &bull; Multi-Monitor &bull; Clipboard &bull; Files</span>
+    <span class="pill" id="idPill">v2.1 &bull; Sharp Desktop &bull; VP8/VP9/H.264 &bull; Zero-Lag Mouse</span>
     <div class="code" id="code">--- --- ---</div>
     <p style="margin:4px 0 8px">Status: <b id="status">Starting...</b></p>
 
@@ -183,9 +183,9 @@
     let monitors = [];
     let activeMonitorIdx = 0;
     let screenInfo = { offsetX: 0, offsetY: 0, width: 1920, height: 1080 };
-    let currentPreset = "auto";
-    let adaptiveTimer = null;
-    let lastAdaptiveLevel = "balanced";
+    let currentPreset = "sharp";
+    let preferredCodec = "vp8";
+    let lastAdaptiveLevel = "sharp";
     let sessionActive = false;
     let sessionMode = "control"; // "control" | "view"
     let inputBlocked = false;
@@ -251,16 +251,15 @@
     }
 
     function stopTimers() {
-      for (const t of [reconnectTimer, pingTimer, iceRestartTimer, clipTimer, adaptiveTimer]) {
+      for (const t of [reconnectTimer, pingTimer, iceRestartTimer, clipTimer]) {
         if (t) { clearTimeout(t); clearInterval(t); }
       }
-      reconnectTimer = pingTimer = iceRestartTimer = clipTimer = adaptiveTimer = null;
+      reconnectTimer = pingTimer = iceRestartTimer = clipTimer = null;
     }
 
     function stopSessionTimers() {
       if (iceRestartTimer) { clearTimeout(iceRestartTimer); iceRestartTimer = null; }
       if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
-      if (adaptiveTimer) { clearInterval(adaptiveTimer); adaptiveTimer = null; }
     }
 
     function cleanupMedia() {
@@ -376,21 +375,82 @@
       };
     }
 
+    const PRESETS = {
+      sharp: { minKbps: 1000, startKbps: 2200, maxKbps: 3500, maxFramerate: 30, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      fast:  { minKbps: 600,  startKbps: 1300, maxKbps: 2200, maxFramerate: 30, scaleResolutionDownBy: 1.5, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      clear: { minKbps: 1500, startKbps: 3000, maxKbps: 4500, maxFramerate: 24, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      smooth60: { minKbps: 1000, startKbps: 2400, maxKbps: 4500, maxFramerate: 60, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-framerate", contentHint: "motion" },
+    };
+
+    function getPreset(name) {
+      return PRESETS[name] || PRESETS.sharp;
+    }
+
+    // Inject stable min/start/max bitrate bounds into SDP (including VP8/VP9 lines with no existing fmtp)
+    function tuneSdpBitrate(sdp, presetName) {
+      const p = getPreset(presetName);
+      if (!sdp) return sdp;
+      const params = `x-google-min-bitrate=${p.minKbps};x-google-start-bitrate=${p.startKbps};x-google-max-bitrate=${p.maxKbps}`;
+      const lines = sdp.split("\r\n");
+      const out = [];
+      let inVideo = false;
+      const targetPts = new Set();
+      const fmtpSeen = new Set();
+      for (const l of lines) {
+        if (l.startsWith("m=video ")) inVideo = true;
+        else if (l.startsWith("m=")) inVideo = false;
+        if (inVideo && l.startsWith("a=rtpmap:")) {
+          const m = l.match(/^a=rtpmap:(\d+)\s+(VP8|VP9|H264)\//i);
+          if (m) targetPts.add(m[1]);
+        }
+        if (inVideo && l.startsWith("a=fmtp:")) {
+          const pt = l.slice(7).split(" ")[0];
+          fmtpSeen.add(pt);
+        }
+      }
+      inVideo = false;
+      for (const l of lines) {
+        if (l.startsWith("m=video ")) {
+          inVideo = true;
+          out.push(l);
+          out.push(`b=AS:${p.maxKbps}`);
+          continue;
+        }
+        if (l.startsWith("m=")) inVideo = false;
+        if (inVideo && l.startsWith("b=AS:")) continue;
+        if (inVideo && l.startsWith("a=fmtp:")) {
+          const pt = l.slice(7).split(" ")[0];
+          if (targetPts.has(pt) && !l.includes("x-google-start-bitrate")) {
+            out.push(`${l};${params}`);
+            continue;
+          }
+        }
+        out.push(l);
+        if (inVideo && l.startsWith("a=rtpmap:")) {
+          const pt = l.slice(9).split(" ")[0];
+          if (targetPts.has(pt) && !fmtpSeen.has(pt)) {
+            out.push(`a=fmtp:${pt} ${params}`);
+            fmtpSeen.add(pt);
+          }
+        }
+      }
+      return out.join("\r\n");
+    }
+
     async function applyEncoding(level) {
       if (!videoSender) return;
-      const presets = {
-        low: { maxBitrate: 1200000, maxFramerate: 24, scaleResolutionDownBy: 2.0, degradationPreference: "maintain-framerate", contentHint: "motion" },
-        fast: { maxBitrate: 2500000, maxFramerate: 60, scaleResolutionDownBy: 1.5, degradationPreference: "maintain-framerate", contentHint: "motion" },
-        balanced: { maxBitrate: 5500000, maxFramerate: 60, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-framerate", contentHint: "motion" },
-        clear: { maxBitrate: 10000000, maxFramerate: 30, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
-      };
-      const target = presets[level] || presets.balanced;
+      const target = getPreset(level);
       lastAdaptiveLevel = level;
       try { if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = target.contentHint; } catch {}
       try {
+        if (videoTrack?.applyConstraints) {
+          await videoTrack.applyConstraints({ frameRate: { max: target.maxFramerate } }).catch(() => {});
+        }
+      } catch {}
+      try {
         const params = videoSender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
-        params.encodings[0].maxBitrate = target.maxBitrate;
+        params.encodings[0].maxBitrate = target.maxKbps * 1000;
         params.encodings[0].maxFramerate = target.maxFramerate;
         params.encodings[0].scaleResolutionDownBy = target.scaleResolutionDownBy;
         params.encodings[0].priority = "high";
@@ -401,36 +461,8 @@
     }
 
     async function applyQuality(preset) {
-      currentPreset = preset || "auto";
-      if (currentPreset === "auto") {
-        await applyEncoding("balanced");
-      } else {
-        await applyEncoding(currentPreset);
-      }
-    }
-
-    function startAdaptiveLoop() {
-      if (adaptiveTimer) clearInterval(adaptiveTimer);
-      adaptiveTimer = setInterval(async () => {
-        if (!pc || currentPreset !== "auto") return;
-        try {
-          const stats = await pc.getStats();
-          let rttMs = 0, lossPct = 0;
-          stats.forEach((s) => {
-            if (s.type === "candidate-pair" && s.nominated && s.state === "succeeded" && typeof s.currentRoundTripTime === "number") {
-              rttMs = s.currentRoundTripTime * 1000;
-            } else if (s.type === "remote-inbound-rtp" && s.kind === "video") {
-              if (typeof s.fractionLost === "number") lossPct = s.fractionLost * 100;
-            }
-          });
-          let next = "balanced";
-          if (rttMs > 180 || lossPct > 5) next = "low";
-          else if (rttMs > 90 || lossPct > 2) next = "fast";
-          if (next !== lastAdaptiveLevel) {
-            await applyEncoding(next);
-          }
-        } catch {}
-      }, 2500);
+      currentPreset = PRESETS[preset] ? preset : "sharp";
+      await applyEncoding(currentPreset);
     }
 
     function startClipboardWatcher() {
@@ -446,10 +478,10 @@
             sendCtrlMsg({ type: "clipboard:update", text: txt });
           }
         } catch {}
-      }, 700);
+      }, 1000);
     }
 
-    function preferFastCodecs(sender) {
+    function preferFastCodecs(sender, codecPref = preferredCodec) {
       try {
         const caps = RTCRtpSender.getCapabilities?.("video");
         if (!caps?.codecs?.length) return;
@@ -458,22 +490,36 @@
         const score = (c) => {
           const mime = (c.mimeType || "").toLowerCase();
           const fmtp = (c.sdpFmtpLine || "").toLowerCase();
-          if (mime === "video/h264" && fmtp.includes("packetization-mode=1")) return 1;
-          if (mime === "video/h264") return 2;
-          if (mime === "video/vp8") return 3;
-          if (mime === "video/vp9") return 4;
-          if (mime === "video/av1") return 6;
+          if (codecPref === "vp9") {
+            if (mime === "video/vp9" && fmtp.includes("profile-id=0")) return 1;
+            if (mime === "video/vp9") return 2;
+            if (mime === "video/vp8") return 3;
+            if (mime === "video/h264" && fmtp.includes("packetization-mode=1")) return 4;
+            return 5;
+          }
+          if (codecPref === "h264") {
+            if (mime === "video/h264" && fmtp.includes("packetization-mode=1")) return 1;
+            if (mime === "video/h264") return 2;
+            if (mime === "video/vp8") return 3;
+            if (mime === "video/vp9") return 4;
+            return 5;
+          }
+          // Default: VP8 (lowest CPU + zero software H.264 blur + fastest text refresh)
+          if (mime === "video/vp8") return 1;
+          if (mime === "video/vp9" && fmtp.includes("profile-id=0")) return 2;
+          if (mime === "video/vp9") return 3;
+          if (mime === "video/h264" && fmtp.includes("packetization-mode=1")) return 4;
           return 5;
         };
         transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => score(a) - score(b)));
       } catch {}
     }
 
-    async function captureDesktop(sourceId) {
+    async function captureDesktop(sourceId, targetFps = 30) {
       try {
         return await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, minFrameRate: 15, maxFrameRate: 60 } },
+          video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: targetFps } },
         });
       } catch {
         return await navigator.mediaDevices.getUserMedia({
@@ -528,6 +574,13 @@
 
     async function handleInput(m) {
       if (m.type === "control:quality") { await applyQuality(m.preset); return; }
+      if (m.type === "control:codec") {
+        const nextCodec = ["vp8", "vp9", "h264"].includes(m.codec) ? m.codec : "vp8";
+        if (nextCodec === preferredCodec) return;
+        preferredCodec = nextCodec;
+        if (videoSender) { preferFastCodecs(videoSender, preferredCodec); requestIceRestart(); }
+        return;
+      }
       if (m.type === "monitor:select") { await switchMonitor(Number(m.index) || 0); return; }
       if (m.type === "monitors:request") { sendMonitorsList(); return; }
       if (m.type === "clipboard:set") {
@@ -673,6 +726,7 @@
         iceQueue = [];
         remoteDescSet = false;
         const offer = await pc.createOffer({ iceRestart: true });
+        offer.sdp = tuneSdpBitrate(offer.sdp, currentPreset);
         await pc.setLocalDescription(offer);
         ws.send(JSON.stringify({ type: "signal:offer", data: offer }));
         setStatus("Recovering connection...", "warn");
@@ -700,14 +754,14 @@
         activeMonitorIdx = 0;
         const mon = monitors[0];
         screenInfo = { offsetX: mon.offsetX, offsetY: mon.offsetY, width: mon.width, height: mon.height };
-        stream = await captureDesktop(mon.sourceId);
+        stream = await captureDesktop(mon.sourceId, getPreset(currentPreset).maxFramerate);
         videoTrack = stream.getVideoTracks()[0];
-        if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = "motion";
+        if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = getPreset(currentPreset).contentHint;
 
         const servers = Array.isArray(iceServers) && iceServers.length ? iceServers : cfg.ICE_SERVERS;
         pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
         videoSender = pc.addTrack(videoTrack, stream);
-        preferFastCodecs(videoSender);
+        preferFastCodecs(videoSender, preferredCodec);
 
         dcMove = pc.createDataChannel("input-move", { ordered: false, maxRetransmits: 0 });
         dcMove.onmessage = (e) => handleMoveFast(e.data);
@@ -717,7 +771,6 @@
           sendMonitorsList();
           sendCtrlMsg({ type: "session:state", mode: sessionMode, inputBlocked });
           startClipboardWatcher();
-          startAdaptiveLoop();
         };
         dcCtrl.onmessage = (e) => handleMoveFast(e.data);
         dcCtrl.onclose = () => { try { window.zezhAgent.input("R"); } catch {} };
@@ -757,6 +810,7 @@
         };
 
         const offer = await pc.createOffer();
+        offer.sdp = tuneSdpBitrate(offer.sdp, currentPreset);
         await pc.setLocalDescription(offer);
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "signal:offer", data: offer }));

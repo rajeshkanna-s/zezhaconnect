@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ZEZHAconnect Viewer v2.0</title>
+  <title>ZEZHAconnect Viewer v2.1</title>
   <script src="config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -128,7 +128,7 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>ZEZHAconnect <span style="font-size:13px;color:#93c5fd;font-weight:600">v2.0</span></h1>
+        <h1>ZEZHAconnect <span style="font-size:13px;color:#93c5fd;font-weight:600">v2.1</span></h1>
         <p class="muted">Permanent Device ID &bull; Unattended Access &bull; Clipboard &bull; Files &bull; Multi-Monitor &bull; Auto-Reconnect</p>
       </div>
       <div class="row">
@@ -191,10 +191,15 @@
         <button id="fullscreenBtn" class="secondary">Fullscreen</button>
         <button id="recordBtn" class="secondary" disabled>Record</button>
         <select id="quality" title="Stream quality">
-          <option value="auto" selected>Auto (Adaptive)</option>
-          <option value="balanced">Balanced (1080p/60)</option>
-          <option value="fast">Fast (Low latency)</option>
-          <option value="clear">Clear (Sharp 10Mbps)</option>
+          <option value="sharp" selected>Sharp Desktop (1080p/30 steady)</option>
+          <option value="fast">Ultra Fast (720p/30 ~1.3 Mbps)</option>
+          <option value="clear">Crystal Clear (1080p/24 text)</option>
+          <option value="smooth60">Smooth 60fps (Video/Motion)</option>
+        </select>
+        <select id="codecSelect" title="Video codec">
+          <option value="vp8" selected>Codec: VP8 (Fastest)</option>
+          <option value="vp9">Codec: VP9 (Sharpest)</option>
+          <option value="h264">Codec: H.264 (HW)</option>
         </select>
         <select id="monitorSelect" class="hidden" title="Select remote monitor"></select>
         <label class="check"><input type="checkbox" id="autoFullView"> Auto Full View</label>
@@ -249,7 +254,7 @@
       <button class="secondary chip" id="sasBtn">Ctrl+Alt+Del</button>
       <button class="secondary chip" id="releaseKeysBtn">Release Keys</button>
       <button class="secondary chip" id="fitToggleBtn">Fit: Contain</button>
-      <button class="secondary chip" id="cursorToggleBtn">Cursor: Remote</button>
+      <button class="secondary chip" id="cursorToggleBtn">Cursor: Both</button>
     </div>
 
     <div class="stage" id="stage">
@@ -265,10 +270,10 @@
           <button class="secondary" id="hudSasBtn">CAD</button>
           <button class="secondary" data-combo="ControlLeft,ShiftLeft,Escape">Task Mgr</button>
           <select id="hudQuality">
-            <option value="auto">Auto</option>
-            <option value="balanced">Balanced</option>
-            <option value="fast">Fast</option>
-            <option value="clear">Clear</option>
+            <option value="sharp">Sharp 1080p/30</option>
+            <option value="fast">Ultra Fast 720p</option>
+            <option value="clear">Clear Text</option>
+            <option value="smooth60">Smooth 60fps</option>
           </select>
           <button class="secondary" id="hudFitBtn">Contain</button>
           <button class="secondary" id="hudCursorBtn">Cursor</button>
@@ -306,7 +311,8 @@
     let lastIceServers = cfg.ICE_SERVERS || [];
     let token = "", userId = "", userEmail = "", supabaseClient = null;
     let currentSessionDbId = null, bytesTransferredTotal = 0;
-    let isLive = false, hideCursor = true, fitMode = "contain", fullViewActive = false, hudPinned = false, refreshedAuthOnce = false;
+    let isLive = false, hideCursor = false, fitMode = "contain", fullViewActive = false, hudPinned = false, refreshedAuthOnce = false;
+    let lastMoveSendTs = 0;
     let remoteClipText = "", mfaFactorId = "";
     let mediaRecorder = null, recChunks = [];
     let fileRx = new Map();
@@ -600,14 +606,16 @@
         if (!pc) return;
         try {
           const report = await pc.getStats();
-          let fps = 0, w = 0, h = 0, rttMs = null, mbps = 0, mode = "";
+          let fps = 0, w = 0, h = 0, rttMs = null, mbps = 0, mode = "", codecName = "";
           let activePairId = null;
-          const pairs = new Map(), locals = new Map(), remotes = new Map();
+          const pairs = new Map(), locals = new Map(), remotes = new Map(), codecs = new Map();
           report.forEach((s) => {
-            if (s.type === "inbound-rtp" && s.kind === "video") {
+            if (s.type === "codec") codecs.set(s.id, s.mimeType || "");
+            else if (s.type === "inbound-rtp" && s.kind === "video") {
               fps = Math.round(s.framesPerSecond || 0);
               w = s.frameWidth || video.videoWidth || 0;
               h = s.frameHeight || video.videoHeight || 0;
+              if (s.codecId) codecName = s.codecId;
               if (prevTs > 0 && s.bytesReceived >= prevBytes) {
                 const dt = (s.timestamp - prevTs) / 1000;
                 if (dt > 0) mbps = ((s.bytesReceived - prevBytes) * 8) / (dt * 1e6);
@@ -620,6 +628,7 @@
             } else if (s.type === "local-candidate") locals.set(s.id, s);
             else if (s.type === "remote-candidate") remotes.set(s.id, s);
           });
+          const codecLabel = codecName && codecs.get(codecName) ? codecs.get(codecName).split("/")[1].toUpperCase() : "";
           const pair = activePairId ? pairs.get(activePairId) : null;
           if (pair) {
             if (typeof pair.currentRoundTripTime === "number") rttMs = Math.round(pair.currentRoundTripTime * 1000);
@@ -629,7 +638,7 @@
           }
           let qLabel = "Good", qKind = "ok";
           if (rttMs !== null) {
-            if (rttMs <= 40 && fps >= 25) { qLabel = "Excellent"; qKind = "ok"; }
+            if (rttMs <= 40 && fps >= 20) { qLabel = "Excellent"; qKind = "ok"; }
             else if (rttMs <= 100) { qLabel = "Good"; qKind = "ok"; }
             else if (rttMs <= 200) { qLabel = "Fair"; qKind = "warn"; }
             else { qLabel = "Poor"; qKind = "err"; }
@@ -642,6 +651,7 @@
           parts.push(`${fps} fps`);
           if (mbps > 0) parts.push(`${mbps.toFixed(1)} Mbps`);
           if (rttMs !== null) parts.push(`${rttMs} ms`);
+          if (codecLabel) parts.push(codecLabel);
           if (mode) parts.push(mode);
           const text = parts.join(" • ");
           $("stats").textContent = text;
@@ -698,10 +708,55 @@
       if (ch === dcMove) ch.send(`M,${nx.toFixed(4)},${ny.toFixed(4)}`);
       else ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
     }
+    function tuneAnswerSdp(sdp, presetName) {
+      const limits = {
+        sharp: { min: 1000, start: 2200, max: 3500 },
+        fast: { min: 600, start: 1300, max: 2200 },
+        clear: { min: 1500, start: 3000, max: 4500 },
+        smooth60: { min: 1000, start: 2400, max: 4500 },
+      }[presetName] || { min: 1000, start: 2200, max: 3500 };
+      if (!sdp) return sdp;
+      const params = `x-google-min-bitrate=${limits.min};x-google-start-bitrate=${limits.start};x-google-max-bitrate=${limits.max}`;
+      const lines = sdp.split("\r\n");
+      const out = [];
+      let inVideo = false;
+      const targetPts = new Set();
+      const fmtpSeen = new Set();
+      for (const l of lines) {
+        if (l.startsWith("m=video ")) inVideo = true;
+        else if (l.startsWith("m=")) inVideo = false;
+        if (inVideo && l.startsWith("a=rtpmap:")) {
+          const m = l.match(/^a=rtpmap:(\d+)\s+(VP8|VP9|H264)\//i);
+          if (m) targetPts.add(m[1]);
+        }
+        if (inVideo && l.startsWith("a=fmtp:")) fmtpSeen.add(l.slice(7).split(" ")[0]);
+      }
+      inVideo = false;
+      for (const l of lines) {
+        if (l.startsWith("m=video ")) { inVideo = true; out.push(l); out.push(`b=AS:${limits.max}`); continue; }
+        if (l.startsWith("m=")) inVideo = false;
+        if (inVideo && l.startsWith("b=AS:")) continue;
+        if (inVideo && l.startsWith("a=fmtp:")) {
+          const pt = l.slice(7).split(" ")[0];
+          if (targetPts.has(pt) && !l.includes("x-google-start-bitrate")) { out.push(`${l};${params}`); continue; }
+        }
+        out.push(l);
+        if (inVideo && l.startsWith("a=rtpmap:")) {
+          const pt = l.slice(9).split(" ")[0];
+          if (targetPts.has(pt) && !fmtpSeen.has(pt)) { out.push(`a=fmtp:${pt} ${params}`); fmtpSeen.add(pt); }
+        }
+      }
+      return out.join("\r\n");
+    }
+
     function setQualityValue(val) {
       $("quality").value = val; $("hudQuality").value = val;
       sendCtrl({ type: "control:quality", preset: val });
     }
+    $("codecSelect").onchange = () => {
+      sendCtrl({ type: "control:codec", codec: $("codecSelect").value });
+      showToast("Switching codec to " + $("codecSelect").value.toUpperCase() + "...");
+    };
     function releaseAllKeys() { heldKeys.clear(); sendCtrl({ type: "keys:release" }); }
 
     function populateMonitors(list, activeIdx) {
@@ -953,6 +1008,7 @@
             setStatus("Connected — ready", "ok");
             setBadge(remoteViewOnly ? "View-Only" : "Live + Control", "ok");
             setQualityValue($("quality").value);
+            sendCtrl({ type: "control:codec", codec: $("codecSelect").value });
             sendCtrl({ type: "monitors:request" });
           };
           dcCtrl.onmessage = (ev) => {
@@ -1091,6 +1147,7 @@
           remoteDescSet = true;
           await flushIceQueue();
           const ans = await pc.createAnswer();
+          ans.sdp = tuneAnswerSdp(ans.sdp, $("quality").value);
           await pc.setLocalDescription(ans);
           if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify({ type: "signal:answer", data: ans }));
         } else if (m.type === "signal:ice") {
@@ -1219,16 +1276,26 @@
 
     function cancelPendingMove() { if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; } pendingMove = null; }
     function queueMove(p) {
-      pendingMove = p;
-      if (!moveRaf) {
-        moveRaf = requestAnimationFrame(() => {
-          moveRaf = 0;
-          if (!pendingMove) return;
-          const { x, y } = pendingMove; pendingMove = null;
-          if (Math.abs(x - lastSentX) < 0.0002 && Math.abs(y - lastSentY) < 0.0002) return;
-          lastSentX = x; lastSentY = y;
-          sendMovePacket(x, y);
-        });
+      // Immediate 8ms-throttled send (125Hz) with zero rAF vsync lag
+      if (Math.abs(p.x - lastSentX) < 0.0002 && Math.abs(p.y - lastSentY) < 0.0002) return;
+      const now = performance.now();
+      if (now - lastMoveSendTs >= 8) {
+        lastMoveSendTs = now;
+        lastSentX = p.x;
+        lastSentY = p.y;
+        sendMovePacket(p.x, p.y);
+      } else {
+        pendingMove = p;
+        if (!moveRaf) {
+          moveRaf = requestAnimationFrame(() => {
+            moveRaf = 0;
+            if (!pendingMove) return;
+            const { x, y } = pendingMove; pendingMove = null;
+            lastMoveSendTs = performance.now();
+            lastSentX = x; lastSentY = y;
+            sendMovePacket(x, y);
+          });
+        }
       }
     }
 

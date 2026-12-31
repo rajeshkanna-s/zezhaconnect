@@ -19,6 +19,25 @@ const { spawn } = require("child_process");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("ignore-gpu-blocklist");
+app.commandLine.appendSwitch("enable-gpu-rasterization");
+
+let pendingMoveCmd = null;
+let moveFlushScheduled = false;
+
+function queueMoveHelperCmd(cmd) {
+  // Always keep only the latest mouse move so bursts never replay in slow motion
+  pendingMoveCmd = cmd;
+  if (!moveFlushScheduled) {
+    moveFlushScheduled = true;
+    setImmediate(() => {
+      moveFlushScheduled = false;
+      const latest = pendingMoveCmd;
+      pendingMoveCmd = null;
+      if (latest) sendHelperCmd(latest);
+    });
+  }
+}
 
 let win = null;
 let inputProcess = null;
@@ -382,7 +401,20 @@ ipcMain.handle("get-monitors", async () => {
   return list.map((m, i) => ({ ...m, index: i }));
 });
 
-ipcMain.on("input", (_e, cmd) => sendHelperCmd(String(cmd)));
+ipcMain.on("input", (_e, cmd) => {
+  const s = String(cmd);
+  if (s.charCodeAt(0) === 77 && s.charCodeAt(1) === 32) {
+    queueMoveHelperCmd(s);
+  } else {
+    // Flush latest pending move before click/key so button lands at exact pixel
+    if (pendingMoveCmd) {
+      const latest = pendingMoveCmd;
+      pendingMoveCmd = null;
+      sendHelperCmd(latest);
+    }
+    sendHelperCmd(s);
+  }
+});
 
 ipcMain.on("session-active", (_e, active) => {
   setPowerActive(Boolean(active));
