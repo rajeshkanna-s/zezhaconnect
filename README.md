@@ -1,33 +1,15 @@
-# ZEZHAconnect
+# ZEZHAconnect v2.0
 
-Web-based remote desktop MVP: the Windows 64-bit host agent shares a 9-digit code, the viewer opens the website in Chrome anywhere, logs in with Supabase Auth, enters the code, the host approves, and live screen + mouse/keyboard control runs over WebRTC (with Cloudflare Realtime TURN relay fallback).
+Web-based remote desktop platform for Windows: Laptop 1 runs the Windows 64-bit host app, and Laptop 2 opens `https://zezhaconnect.netlify.app` in Chrome from anywhere.
 
-## Architecture
+## What's Included (v2.0)
 
-- `apps/viewer` — Static viewer website for **Netlify** (`config.js` already wired to the live signaling worker and Supabase project).
-- `apps/signaling-worker` — **Cloudflare Workers + Durable Objects** WebSocket signaling server (Hibernation API, no cold sleep) + server-side **Cloudflare Realtime TURN** short-lived credential generation + Supabase token verification.
+- **Cloudflare Workers + Durable Objects (`apps/signaling-worker`)** — Zero-sleep WebSocket signaling + **Cloudflare Realtime TURN** (1,000 GB/month free across global PoPs including India/Singapore), permanent lifetime 9-digit Device IDs, one-time trusted approval, block lists, and per-room rate limiting.
   - Live URL: `https://zezhaconnect-signal.zezhaconnect.workers.dev`
-  - WebSocket URL: `wss://zezhaconnect-signal.zezhaconnect.workers.dev/ws`
-- `apps/server` — Optional Node WebSocket signaling server for **Render** (`render.yaml` included).
-- `apps/windows-agent` — Windows 64-bit Electron host app with a **permanent lifetime 9-digit Device ID** + **one-time trusted viewer auto-approval** (persisted in `%APPDATA%\zezhaconnect-windows-agent\device-identity.json`, surviving restarts & updates), automatic **ICE restart + internet-drop auto-reconnect + zombie-socket watchdog**, native Win32 `SendInput` helper (`native/zezh-input.exe`, Per-Monitor DPI v2, smooth vertical/horizontal scroll, hardware scan codes + Unicode fallback), dual WebRTC DataChannels, H.264 codec priority, up to 60fps capture, and automatic TURN credentials.
-- `supabase/schema.sql` — Database tables (`public.devices`, `public.sessions`) with Row Level Security enabled.
-
-## Host Viewer on Netlify
-
-No custom domain needed. Either:
-
-1. **Import from GitHub (recommended):** Netlify → Add new site → Import an existing project → pick `rajeshkanna-s/zezhaconnect`. `netlify.toml` already sets `base = "apps/viewer"` and `publish = "."`.
-2. **Manual drag & drop:** Netlify → Add new site → Deploy manually → drag the `apps/viewer` folder.
-
-Note: `apps/viewer/config.js` only contains public client values (`SIGNALING_URL`, `SUPABASE_URL`, and `SUPABASE_ANON_KEY` publishable key). TURN keys stay strictly as Worker secrets on Cloudflare.
-
-## Create Your Login User in Supabase
-
-1. Open Supabase Dashboard → project `zezhaconnect` → **Authentication** → **Users**.
-2. Click **Add user** → **Create new user** (enable **Auto Confirm User**).
-3. Use that email + password to log in on the Netlify viewer site.
-
-(`REQUIRE_AUTH` is enabled on the signaling worker, so unauthenticated users cannot join sessions.)
+- **Viewer Website (`apps/viewer` on Netlify)** — Full View & Monitor Fullscreen with auto-hiding HUD + Keyboard Lock, Saved Devices list (Supabase synced), **2FA / TOTP setup**, View-Only / Full Control mode, Unattended Device Password input, **2-way Clipboard sync**, **Drag & Drop File & Folder Transfer** with progress, **Multi-Monitor switcher**, **Adaptive Quality** + `Contain / Fill / Original 1:1`, **Session Recording (`.webm`)**, live quality badge (ping, FPS, Mbps, P2P/TURN), and shortcut bar (`Win`, `Alt+Tab`, `Ctrl+Alt+Del`, `Task Mgr`, etc.).
+- **Windows 64-bit Host Agent (`apps/windows-agent`)** — Native Win32 `SendInput` helper (`zezh-input.exe`, Per-Monitor DPI v2, smooth vertical/horizontal scroll, hardware scan codes + Unicode fallback), permanent Device ID + trusted viewers + salted `scrypt` device password + block list + audit log in `%APPDATA%\zezhaconnect-windows-agent\`, auto-start on Windows boot, Block Input kill-switch, dual/triple WebRTC DataChannels (`input-move`, `input-ctrl`, `file-tx`), H.264 60fps capture, and auto-reconnect watchdog.
+- **Optional Elevated Helper (`apps/windows-agent/native/zezh-service.exe`)** — Local named-pipe Windows Service for `Ctrl+Alt+Del` (`SendSAS`). Run `resources\install-service.bat` as Administrator on Laptop 1 to enable it.
+- **Supabase (`supabase/schema.sql`)** — RLS-protected `public.devices` and `public.sessions` tables plus Auth & TOTP MFA.
 
 ## Build Windows 64-bit Host App
 
@@ -37,27 +19,9 @@ npm install
 npm run dist:win64
 ```
 
-Output ZIP is created in `apps/windows-agent/dist/`. Extract on Laptop 1 and run `ZEZHAconnect.exe`.
+Output ZIP: `apps/windows-agent/dist/ZEZHAconnect-2.0.0-win.zip`.
 
-## Optional: Deploy Signaling Worker Changes
+## Notes on Phase 3 (Separate Native Project)
 
-```bash
-cd apps/signaling-worker
-npx wrangler deploy
-# Secrets (never commit to git):
-npx wrangler secret put TURN_KEY_ID
-npx wrangler secret put TURN_KEY_API_TOKEN
-```
-
-## Optional: Deploy Signaling on Render Instead
-
-1. Render → New → Blueprint → select `rajeshkanna-s/zezhaconnect`.
-2. Set `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `REQUIRE_AUTH=true` (and optional `TURN_KEY_ID` / `TURN_KEY_API_TOKEN`).
-3. Update `SIGNALING_URL` in `apps/viewer/config.js` and `apps/windows-agent/src/config.js` to `wss://<your-render-service>.onrender.com/ws`.
-
-## Security Notes
-
-- Always require host approval before screen streaming begins.
-- Short-lived TURN credentials (4h TTL) are minted only after viewer authentication and host approval.
-- Per-room rate limiting blocks repeated failed join attempts (10 failures → 2-minute lockout).
-- MVP limitations: Ctrl+Alt+Del, UAC/admin prompts, and lock-screen control require a Phase 2 Windows Service running as SYSTEM.
+- A full **Rust/Tauri** rewrite with raw DXGI Desktop Duplication, direct NVENC/QuickSync/AMF encoding, and a separate cursor bitmap stream.
+- Full **Session-0 SYSTEM Winlogon capture** for pre-login lock screen and UAC Secure Desktop video capture (requires a signed SYSTEM broker service).

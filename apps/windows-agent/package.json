@@ -1,14 +1,16 @@
 {
   "name": "zezhaconnect-windows-agent",
-  "version": "1.3.0",
-  "description": "ZEZHAconnect Windows 64-bit host agent (permanent ID + one-time trust + auto-reconnect)",
+  "version": "2.0.0",
+  "description": "ZEZHAconnect Windows 64-bit host agent (Phase 2: clipboard, file/folder transfer, multi-monitor, unattended access, audit log, SAS helper)",
   "main": "src/main.js",
   "private": true,
   "scripts": {
     "build:input": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe /nologo /optimize+ /platform:x64 /target:exe /out:native\\zezh-input.exe native\\ZezhInput.cs",
+    "build:service": "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe /nologo /optimize+ /platform:x64 /target:exe /r:System.ServiceProcess.dll /out:native\\zezh-service.exe native\\ZezhService.cs",
+    "build:native": "npm run build:input && npm run build:service",
     "start": "electron .",
-    "dist:win64": "npm run build:input && electron-builder --win zip --x64",
-    "pack:win64": "npm run build:input && electron-builder --win dir --x64"
+    "dist:win64": "npm run build:native && electron-builder --win zip --x64",
+    "pack:win64": "npm run build:native && electron-builder --win dir --x64"
   },
   "devDependencies": {
     "electron": "^33.2.1",
@@ -28,6 +30,18 @@
       {
         "from": "native/zezh-input.exe",
         "to": "zezh-input.exe"
+      },
+      {
+        "from": "native/zezh-service.exe",
+        "to": "zezh-service.exe"
+      },
+      {
+        "from": "native/install-service.bat",
+        "to": "install-service.bat"
+      },
+      {
+        "from": "native/uninstall-service.bat",
+        "to": "uninstall-service.bat"
       }
     ],
     "win": {

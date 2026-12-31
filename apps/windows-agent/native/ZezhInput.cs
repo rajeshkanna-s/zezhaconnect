@@ -7,7 +7,6 @@ internal static class ZezhInput {
     private const uint INPUT_MOUSE = 0;
     private const uint INPUT_KEYBOARD = 1;
 
-    private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
     private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
@@ -25,10 +24,10 @@ internal static class ZezhInput {
     private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const uint KEYEVENTF_UNICODE = 0x0004;
-    private const uint KEYEVENTF_SCANCODE = 0x0008;
 
     private const uint MAPVK_VK_TO_VSC = 0;
     private const uint MONITOR_DEFAULTTOPRIMARY = 1;
+    private const uint MONITORINFOF_PRIMARY = 1;
 
     private const int SM_XVIRTUALSCREEN = 76;
     private const int SM_YVIRTUALSCREEN = 77;
@@ -49,12 +48,14 @@ internal static class ZezhInput {
         public int Bottom;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MONITORINFO {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct MONITORINFOEX {
         public int cbSize;
         public RECT rcMonitor;
         public RECT rcWork;
         public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -96,6 +97,8 @@ internal static class ZezhInput {
         public InputUnion u;
     }
 
+    private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
@@ -114,8 +117,11 @@ internal static class ZezhInput {
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+
     [DllImport("user32.dll")]
-    private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
 
     [DllImport("user32.dll")]
     private static extern bool SetProcessDPIAware();
@@ -130,7 +136,6 @@ internal static class ZezhInput {
 
     private static void EnableDpiAwareness() {
         try {
-            // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
             if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return;
         } catch {}
         try {
@@ -173,7 +178,6 @@ internal static class ZezhInput {
         if (ext) flags |= KEYEVENTF_EXTENDEDKEY;
         if (!down) flags |= KEYEVENTF_KEYUP;
 
-        // Pause/Break or keys with no scan code still work cleanly with wVk
         SingleInput[0].type = INPUT_KEYBOARD;
         SingleInput[0].u.ki = new KEYBDINPUT {
             wVk = vk,
@@ -193,43 +197,25 @@ internal static class ZezhInput {
         INPUT[] inputs = new INPUT[2];
         inputs[0].type = INPUT_KEYBOARD;
         inputs[0].u.ki = new KEYBDINPUT {
-            wVk = 0,
-            wScan = codeUnit,
-            dwFlags = KEYEVENTF_UNICODE,
-            time = 0,
-            dwExtraInfo = IntPtr.Zero
+            wVk = 0, wScan = codeUnit, dwFlags = KEYEVENTF_UNICODE, time = 0, dwExtraInfo = IntPtr.Zero
         };
         inputs[1].type = INPUT_KEYBOARD;
         inputs[1].u.ki = new KEYBDINPUT {
-            wVk = 0,
-            wScan = codeUnit,
-            dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP,
-            time = 0,
-            dwExtraInfo = IntPtr.Zero
+            wVk = 0, wScan = codeUnit, dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, time = 0, dwExtraInfo = IntPtr.Zero
         };
         SendInput(2, inputs, InputSize);
     }
 
     private static void ReleaseAll() {
-        List<int> buttons = new List<int>(HeldButtons);
-        foreach (int b in buttons) {
-            SendMouseButton(b, false);
-        }
+        foreach (int b in new List<int>(HeldButtons)) SendMouseButton(b, false);
         HeldButtons.Clear();
-
-        List<int> keys = new List<int>(HeldKeys);
-        foreach (int tag in keys) {
-            ushort vk = (ushort)(tag >> 1);
-            bool ext = (tag & 1) == 1;
-            SendVk(vk, ext, false);
+        foreach (int tag in new List<int>(HeldKeys)) {
+            SendVk((ushort)(tag >> 1), (tag & 1) == 1, false);
         }
         HeldKeys.Clear();
-
-        // Always release common modifiers in case state drifted
         int[] mods = new int[] { 160, 161, 162, 163, 164, 165, 91, 92 };
         foreach (int vk in mods) {
-            bool ext = vk == 163 || vk == 165 || vk == 91 || vk == 92;
-            SendVk((ushort)vk, ext, false);
+            SendVk((ushort)vk, vk == 163 || vk == 165 || vk == 91 || vk == 92, false);
         }
     }
 
@@ -239,10 +225,10 @@ internal static class ZezhInput {
         int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
         int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
 
-        MONITORINFO mi = new MONITORINFO();
-        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        MONITORINFOEX mi = new MONITORINFOEX();
+        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
         IntPtr hMon = MonitorFromPoint(new POINT { X = 0, Y = 0 }, MONITOR_DEFAULTTOPRIMARY);
-        if (GetMonitorInfo(hMon, ref mi)) {
+        if (GetMonitorInfoW(hMon, ref mi)) {
             int px = mi.rcMonitor.Left;
             int py = mi.rcMonitor.Top;
             int pw = mi.rcMonitor.Right - mi.rcMonitor.Left;
@@ -251,6 +237,25 @@ internal static class ZezhInput {
         } else {
             Console.WriteLine(string.Format("SCREEN {0} {1} {2} {3} {0} {1} {2} {3}", vx, vy, vw, vh));
         }
+        Console.Out.Flush();
+    }
+
+    private static void PrintMonitors() {
+        List<string> items = new List<string>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr hdc, ref RECT rc, IntPtr data) => {
+            MONITORINFOEX mi = new MONITORINFOEX();
+            mi.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX));
+            if (GetMonitorInfoW(hMon, ref mi)) {
+                int x = mi.rcMonitor.Left;
+                int y = mi.rcMonitor.Top;
+                int w = mi.rcMonitor.Right - mi.rcMonitor.Left;
+                int h = mi.rcMonitor.Bottom - mi.rcMonitor.Top;
+                int primary = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0 ? 1 : 0;
+                items.Add(string.Format("{0},{1},{2},{3},{4},{5}", x, y, w, h, primary, mi.szDevice));
+            }
+            return true;
+        }, IntPtr.Zero);
+        Console.WriteLine("MONITORS " + string.Join(";", items));
         Console.Out.Flush();
     }
 
@@ -265,9 +270,7 @@ internal static class ZezhInput {
             pressed.Add((vk << 1) | (ext ? 1 : 0));
         }
         for (int i = pressed.Count - 1; i >= 0; i--) {
-            ushort vk = (ushort)(pressed[i] >> 1);
-            bool ext = (pressed[i] & 1) == 1;
-            SendVk(vk, ext, false);
+            SendVk((ushort)(pressed[i] >> 1), (pressed[i] & 1) == 1, false);
         }
     }
 
@@ -283,6 +286,7 @@ internal static class ZezhInput {
             Console.WriteLine("INPUT_SIZE=" + InputSize);
             Console.WriteLine("CURSOR=" + pt.X + "," + pt.Y);
             PrintScreenInfo();
+            PrintMonitors();
             return InputSize == 40 ? 0 : 1;
         }
 
@@ -297,9 +301,7 @@ internal static class ZezhInput {
             try {
                 if (cmd == "M" && p.Length >= 3) {
                     int x, y;
-                    if (int.TryParse(p[1], out x) && int.TryParse(p[2], out y)) {
-                        SetCursorPos(x, y);
-                    }
+                    if (int.TryParse(p[1], out x) && int.TryParse(p[2], out y)) SetCursorPos(x, y);
                 } else if (cmd == "D" && p.Length >= 4) {
                     int btn, x, y;
                     if (int.TryParse(p[1], out btn) && int.TryParse(p[2], out x) && int.TryParse(p[3], out y)) {
@@ -314,38 +316,32 @@ internal static class ZezhInput {
                     }
                 } else if (cmd == "W" && p.Length >= 2) {
                     int dy;
-                    if (int.TryParse(p[1], out dy) && dy != 0) {
-                        SendMouse(MOUSEEVENTF_WHEEL, dy);
-                    }
+                    if (int.TryParse(p[1], out dy) && dy != 0) SendMouse(MOUSEEVENTF_WHEEL, dy);
                     if (p.Length >= 3) {
                         int dx;
-                        if (int.TryParse(p[2], out dx) && dx != 0) {
-                            SendMouse(MOUSEEVENTF_HWHEEL, dx);
-                        }
+                        if (int.TryParse(p[2], out dx) && dx != 0) SendMouse(MOUSEEVENTF_HWHEEL, dx);
                     }
                 } else if (cmd == "KD" && p.Length >= 2) {
                     ushort vk;
                     if (ushort.TryParse(p[1], out vk) && vk != 0) {
-                        bool ext = p.Length >= 3 && p[2] == "1";
-                        SendVk(vk, ext, true);
+                        SendVk(vk, p.Length >= 3 && p[2] == "1", true);
                     }
                 } else if (cmd == "KU" && p.Length >= 2) {
                     ushort vk;
                     if (ushort.TryParse(p[1], out vk) && vk != 0) {
-                        bool ext = p.Length >= 3 && p[2] == "1";
-                        SendVk(vk, ext, false);
+                        SendVk(vk, p.Length >= 3 && p[2] == "1", false);
                     }
                 } else if (cmd == "UNI" && p.Length >= 2) {
                     ushort cu;
-                    if (ushort.TryParse(p[1], out cu) && cu != 0) {
-                        SendUnicodeChar(cu);
-                    }
+                    if (ushort.TryParse(p[1], out cu) && cu != 0) SendUnicodeChar(cu);
                 } else if (cmd == "COMBO" && p.Length >= 2) {
                     SendCombo(p, 1);
                 } else if (cmd == "R") {
                     ReleaseAll();
                 } else if (cmd == "SCREEN") {
                     PrintScreenInfo();
+                } else if (cmd == "MONITORS") {
+                    PrintMonitors();
                 } else if (cmd == "PING") {
                     Console.WriteLine("PONG");
                     Console.Out.Flush();

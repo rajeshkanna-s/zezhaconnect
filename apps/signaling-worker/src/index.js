@@ -183,6 +183,31 @@ export class SignalRoom extends DurableObject {
     await this.ctx.storage.delete("trustedUserIds");
   }
 
+  async getBlockedUserIds() {
+    const list = await this.ctx.storage.get("blockedUserIds");
+    return Array.isArray(list) ? list : [];
+  }
+
+  async addBlockedUserId(userId) {
+    if (!userId) return;
+    const list = await this.getBlockedUserIds();
+    if (!list.includes(userId)) {
+      list.push(userId);
+      await this.ctx.storage.put("blockedUserIds", list.slice(-50));
+    }
+    const trusted = await this.getTrustedUserIds();
+    if (trusted.includes(userId)) {
+      await this.ctx.storage.put(
+        "trustedUserIds",
+        trusted.filter((id) => id !== userId)
+      );
+    }
+  }
+
+  async clearBlockedUserIds() {
+    await this.ctx.storage.delete("blockedUserIds");
+  }
+
   async isRateLimited() {
     const state = (await this.ctx.storage.get("joinRate")) || {
       count: 0,
@@ -405,6 +430,25 @@ export class SignalRoom extends DurableObject {
         safeSend(ws, { type: "host:trusted-cleared" });
         return;
       }
+      if (m.type === "host:block-user" && m.userId) {
+        await this.addBlockedUserId(String(m.userId));
+        const viewer = this.getActiveViewer();
+        if (viewer && viewer.deserializeAttachment()?.userId === String(m.userId)) {
+          this.closeViewer(
+            viewer,
+            { type: "error", retryable: false, message: "Your account is blocked on this device" },
+            "Blocked"
+          );
+        }
+        console.log(JSON.stringify({ event: "viewer_blocked", code: att.code }));
+        safeSend(ws, { type: "host:blocked-updated" });
+        return;
+      }
+      if (m.type === "host:clear-blocked") {
+        await this.clearBlockedUserIds();
+        safeSend(ws, { type: "host:blocked-updated" });
+        return;
+      }
       if (m.type === "host:refresh-ice") {
         const viewer = this.getActiveViewer();
         if (!viewer || viewer.deserializeAttachment()?.approved !== true) return;
@@ -550,7 +594,17 @@ export class SignalRoom extends DurableObject {
             return;
           }
         }
+        const blockedIds = await this.getBlockedUserIds();
+        if (auth.id && blockedIds.includes(auth.id)) {
+          this.closeViewer(
+            ws,
+            { type: "error", retryable: false, message: "Your account is blocked on this device" },
+            "Blocked"
+          );
+          return;
+        }
         const displayName = String(m.viewerName || auth.email || "Viewer").slice(0, 60);
+        const mode = m.mode === "view" ? "view" : "control";
         const trustedIds = await this.getTrustedUserIds();
         const isTrusted = Boolean(auth.id && trustedIds.includes(auth.id));
 
@@ -561,16 +615,19 @@ export class SignalRoom extends DurableObject {
           viewerName: displayName,
           userId: auth.id || null,
           userEmail: auth.email || null,
+          mode,
         });
         console.log(
-          JSON.stringify({ event: "viewer_waiting", code: att.code, trusted: isTrusted })
+          JSON.stringify({ event: "viewer_waiting", code: att.code, trusted: isTrusted, mode })
         );
         safeSend(ws, {
           type: "viewer:waiting",
           trusted: isTrusted,
           message: isTrusted
             ? "Trusted device — reconnecting automatically..."
-            : "Waiting for one-time host approval...",
+            : m.accessPassword
+              ? "Verifying device password..."
+              : "Waiting for one-time host approval...",
         });
         safeSend(host, {
           type: "host:approval-request",
@@ -578,6 +635,8 @@ export class SignalRoom extends DurableObject {
           viewerUserId: auth.id || null,
           viewerEmail: auth.email || null,
           serverTrusted: isTrusted,
+          mode,
+          accessPassword: typeof m.accessPassword === "string" ? m.accessPassword.slice(0, 128) : "",
         });
         return;
       }
@@ -668,6 +727,7 @@ export default {
         permanentIds: true,
         oneTimeTrust: true,
         autoReconnect: true,
+        phase2: true,
       });
     }
 
