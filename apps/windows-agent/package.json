@@ -1,7 +1,7 @@
 {
   "name": "zezhaconnect-windows-agent",
-  "version": "1.1.0",
-  "description": "ZEZHAconnect Windows 64-bit host agent (low-latency native SendInput)",
+  "version": "1.2.0",
+  "description": "ZEZHAconnect Windows 64-bit host agent (permanent Device ID + low-latency SendInput)",
   "main": "src/main.js",
   "private": true,
   "scripts": {

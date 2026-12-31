@@ -8,7 +8,39 @@ const {
 } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 const { spawn } = require("child_process");
+
+function getIdentityPath() {
+  return path.join(app.getPath("userData"), "device-identity.json");
+}
+
+function loadDeviceIdentity() {
+  const file = getIdentityPath();
+  let data = null;
+  try {
+    if (fs.existsSync(file)) {
+      data = JSON.parse(fs.readFileSync(file, "utf8"));
+    }
+  } catch {}
+  if (!data || typeof data.deviceSecret !== "string" || data.deviceSecret.length < 32) {
+    data = {
+      deviceCode: "",
+      deviceSecret: crypto.randomBytes(32).toString("hex"),
+      createdAt: new Date().toISOString(),
+    };
+    saveDeviceIdentity(data);
+  }
+  return data;
+}
+
+function saveDeviceIdentity(data) {
+  const file = getIdentityPath();
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data, null, 2), "utf8");
+  } catch {}
+}
 
 // Prevent Chromium from throttling WebRTC screen encoding when minimized/unfocused
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
@@ -195,4 +227,17 @@ ipcMain.on("input", (_e, cmd) => {
 ipcMain.on("session-active", (_e, active) => {
   setPowerActive(Boolean(active));
   if (!active) sendHelperCmd("R");
+});
+
+ipcMain.handle("get-device-identity", async () => {
+  return loadDeviceIdentity();
+});
+
+ipcMain.handle("save-device-code", async (_e, code) => {
+  const clean = String(code || "").replace(/\D/g, "");
+  if (!/^\d{9}$/.test(clean)) return loadDeviceIdentity();
+  const data = loadDeviceIdentity();
+  data.deviceCode = clean;
+  saveDeviceIdentity(data);
+  return data;
 });

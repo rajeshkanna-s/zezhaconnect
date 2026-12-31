@@ -202,6 +202,14 @@
 
     const authEnabled = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 
+    // Pre-fill last used permanent Device ID for one-click reconnect
+    try {
+      const savedCode = localStorage.getItem("zezh_last_code");
+      if (savedCode && /^\d{9}$/.test(savedCode)) {
+        $("code").value = savedCode.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
+      }
+    } catch {}
+
     function setStatus(text, kind = "") {
       const el = $("status");
       el.textContent = text;
@@ -525,6 +533,8 @@
         setStatus("Enter a valid 9-digit host code.", "err");
         return;
       }
+
+      try { localStorage.setItem("zezh_last_code", code); } catch {}
 
       if (authEnabled && supabaseClient) {
         const { data } = await supabaseClient.auth.getSession();

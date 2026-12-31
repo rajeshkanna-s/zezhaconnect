@@ -77,8 +77,8 @@
 <body>
   <div class="card">
     <h1>ZEZHAconnect Host</h1>
-    <span class="pill">v1.1 &bull; Native SendInput &bull; 60fps H.264 &bull; Dual DC</span>
-    <p class="muted">Keep this app open and connected to the internet. Only one viewer can connect at a time.</p>
+    <span class="pill" id="idPill">v1.2 &bull; Permanent Device ID &bull; 60fps H.264</span>
+    <p class="muted">This 9-digit ID stays permanently bound to this PC. Keep this app open to accept one viewer at a time.</p>
 
     <div class="code" id="code">--- --- ---</div>
     <p>Status: <b id="status">Starting...</b></p>
@@ -125,7 +125,48 @@
     let iceQueue = [];
     let remoteDescSet = false;
     let currentCode = "";
+    let identity = null;
     let screenInfo = { offsetX: 0, offsetY: 0, width: 1920, height: 1080 };
+
+    function formatCode(c) {
+      return String(c || "").replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
+    }
+
+    function getRegisterEndpoint(wsUrl) {
+      const u = new URL(wsUrl);
+      u.protocol = u.protocol === "ws:" ? "http:" : "https:";
+      u.pathname = "/api/device/register";
+      u.search = "";
+      return u.toString();
+    }
+
+    async function ensurePermanentIdentity() {
+      if (!identity) {
+        identity = await window.zezhAgent.getDeviceIdentity();
+      }
+      if (identity.deviceCode && /^\d{9}$/.test(identity.deviceCode)) {
+        currentCode = identity.deviceCode;
+        $("code").textContent = formatCode(currentCode);
+        return identity;
+      }
+      const res = await fetch(getRegisterEndpoint(cfg.SIGNALING_URL), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceSecret: identity.deviceSecret }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`Could not register permanent Device ID (${res.status}): ${errText}`);
+      }
+      const data = await res.json();
+      if (!data?.code || !/^\d{9}$/.test(data.code)) {
+        throw new Error("Server returned invalid Device ID");
+      }
+      identity = await window.zezhAgent.saveDeviceCode(data.code);
+      currentCode = identity.deviceCode;
+      $("code").textContent = formatCode(currentCode);
+      return identity;
+    }
 
     function setStatus(text, kind = "") {
       const el = $("status");
@@ -449,13 +490,16 @@
       }
     }
 
-    function buildHostUrl(base) {
+    function buildHostUrl(base, code) {
       const u = new URL(base);
       u.searchParams.set("role", "host");
+      if (code && /^\d{9}$/.test(code)) {
+        u.searchParams.set("code", code);
+      }
       return u.toString();
     }
 
-    function connect() {
+    async function connect() {
       stopTimers();
       if (ws) {
         const old = ws;
@@ -464,9 +508,19 @@
         try { old.close(1000, "Reconnecting"); } catch {}
       }
 
+      setStatus("Loading permanent Device ID...");
+      let id;
+      try {
+        id = await ensurePermanentIdentity();
+      } catch (err) {
+        setStatus((err?.message || "Connection error") + " — retrying in 3s...", "err");
+        reconnectTimer = setTimeout(connect, 3000);
+        return;
+      }
+
       let targetUrl;
       try {
-        targetUrl = buildHostUrl(cfg.SIGNALING_URL);
+        targetUrl = buildHostUrl(cfg.SIGNALING_URL, id.deviceCode);
       } catch {
         setStatus("Invalid signaling server URL.", "err");
         return;
@@ -481,7 +535,7 @@
         pingTimer = setInterval(() => {
           if (ws === sock && sock.readyState === WebSocket.OPEN) sock.send("ping");
         }, 25000);
-        sock.send(JSON.stringify({ type: "host:register" }));
+        sock.send(JSON.stringify({ type: "host:auth", deviceSecret: id.deviceSecret }));
       };
 
       sock.onmessage = async (e) => {
@@ -494,7 +548,10 @@
         }
         if (m.type === "host:registered") {
           currentCode = m.code;
-          $("code").textContent = m.code.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
+          $("code").textContent = formatCode(m.code);
+          $("idPill").textContent = m.permanent
+            ? "v1.2 • Permanent Device ID • 60fps H.264"
+            : "v1.2 • Temporary ID • 60fps H.264";
           setStatus("Online — waiting for viewer", "ok");
         } else if (m.type === "host:approval-request") {
           if (sessionActive && pc && pc.connectionState === "connected") {
