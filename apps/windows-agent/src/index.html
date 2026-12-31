@@ -2,112 +2,50 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>ZEZHAconnect Host v2.0</title>
+  <title>ZEZHAconnect Host v2.2</title>
   <script src="config.js"></script>
   <style>
     * { box-sizing: border-box; }
-    body {
-      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
-      background: #0b1120;
-      color: #e2e8f0;
-      margin: 0;
-      padding: 16px;
-    }
-    .card {
-      background: #131c31;
-      border: 1px solid #26344f;
-      border-radius: 16px;
-      padding: 16px;
-      margin-bottom: 12px;
-    }
-    h1 { margin: 0 0 4px; font-size: 22px; }
-    h3 { margin: 0 0 8px; font-size: 14px; color: #cbd5e1; }
-    .code {
-      font-size: 38px;
-      font-weight: 900;
-      letter-spacing: 4px;
-      color: #93c5fd;
-      margin: 10px 0 6px;
-      user-select: all;
-    }
-    .pill {
-      display: inline-block;
-      font-size: 11px;
-      color: #93c5fd;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 999px;
-      padding: 3px 10px;
-      margin-bottom: 6px;
-    }
-    button {
-      font: inherit;
-      font-size: 13px;
-      padding: 8px 12px;
-      border-radius: 9px;
-      border: 1px solid #3b82f6;
-      background: #2563eb;
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
-    }
+    body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #0b1120; color: #e2e8f0; margin: 0; padding: 14px; }
+    .card { background: #131c31; border: 1px solid #26344f; border-radius: 15px; padding: 14px; margin-bottom: 10px; }
+    h1 { margin: 0 0 4px; font-size: 21px; }
+    h3 { margin: 0 0 7px; font-size: 13px; color: #cbd5e1; }
+    .code { font-size: 36px; font-weight: 900; letter-spacing: 4px; color: #93c5fd; margin: 8px 0 4px; user-select: all; }
+    .pill { display: inline-block; font-size: 11px; color: #93c5fd; background: #1e293b; border: 1px solid #334155; border-radius: 999px; padding: 3px 9px; }
+    .update-banner { display: none; background: #1e3a8a; border: 1px solid #3b82f6; border-radius: 10px; padding: 8px 12px; font-size: 12px; margin-bottom: 10px; justify-content: space-between; align-items: center; }
+    button { font: inherit; font-size: 12px; padding: 7px 11px; border-radius: 9px; border: 1px solid #3b82f6; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
     button:disabled { opacity: 0.45; cursor: not-allowed; }
     button.secondary { background: #1e293b; border-color: #475569; }
     button.danger { background: #b91c1c; border-color: #dc2626; }
     button.warn { background: #b45309; border-color: #d97706; }
-    input[type="text"], input[type="password"] {
-      padding: 8px 10px;
-      border-radius: 9px;
-      border: 1px solid #3b4c6b;
-      background: #0b1120;
-      color: #e2e8f0;
-      font: inherit;
-      font-size: 13px;
-    }
+    input[type="text"], input[type="password"] { padding: 7px 10px; border-radius: 9px; border: 1px solid #3b4c6b; background: #0b1120; color: #e2e8f0; font: inherit; font-size: 12px; }
     .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .between { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .approval {
-      background: #1e293b;
-      border: 1px solid #3b82f6;
-      border-radius: 12px;
-      padding: 12px;
-      margin: 10px 0;
-    }
+    .approval { background: #1e293b; border: 1px solid #3b82f6; border-radius: 12px; padding: 12px; margin: 10px 0; }
     .muted { color: #94a3b8; font-size: 12px; margin: 4px 0 0; }
     .status-ok { color: #4ade80; }
     .status-warn { color: #fbbf24; }
     .status-err { color: #f87171; }
-    .progress {
-      width: 100%;
-      height: 6px;
-      background: #0b1120;
-      border-radius: 99px;
-      overflow: hidden;
-      margin-top: 6px;
-    }
+    .progress { width: 100%; height: 6px; background: #0b1120; border-radius: 99px; overflow: hidden; margin-top: 6px; }
     .progress > div { height: 100%; width: 0%; background: #3b82f6; transition: width 0.12s; }
-    .audit {
-      max-height: 150px;
-      overflow-y: auto;
-      background: #0b1120;
-      border: 1px solid #26344f;
-      border-radius: 10px;
-      padding: 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11px;
-      color: #cbd5e1;
-      margin-top: 8px;
-    }
-    .audit div { border-bottom: 1px solid #1e293b; padding: 3px 0; }
-    label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+    .chat-log { max-height: 95px; overflow-y: auto; background: #0b1120; border: 1px solid #26344f; border-radius: 8px; padding: 6px 8px; font-size: 12px; margin-bottom: 6px; }
+    .chat-log div { padding: 2px 0; }
+    .audit { max-height: 125px; overflow-y: auto; background: #0b1120; border: 1px solid #26344f; border-radius: 10px; padding: 7px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: #cbd5e1; margin-top: 6px; }
+    .audit div { border-bottom: 1px solid #1e293b; padding: 2px 0; }
+    label.check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
   </style>
 </head>
 <body>
+  <div id="updateBanner" class="update-banner">
+    <span id="updateText">New version available!</span>
+    <button id="updateOpenBtn" class="secondary">Download</button>
+  </div>
+
   <div class="card">
     <h1>ZEZHAconnect Host</h1>
-    <span class="pill" id="idPill">v2.1 &bull; Sharp Desktop &bull; VP8/VP9/H.264 &bull; Zero-Lag Mouse</span>
+    <span class="pill" id="idPill">v2.2 &bull; Tray &bull; Sharp Desktop &bull; Audio (opt-in) &bull; Lite BG</span>
     <div class="code" id="code">--- --- ---</div>
-    <p style="margin:4px 0 8px">Status: <b id="status">Starting...</b></p>
+    <p style="margin:4px 0 6px;font-size:13px">Status: <b id="status">Starting...</b></p>
 
     <div id="approval" class="approval" style="display:none">
       <h3 id="approvalText" style="color:#fff"></h3>
@@ -125,35 +63,41 @@
       <button id="pauseInput" class="secondary">Block Input: OFF</button>
       <button id="stop" class="danger">Stop session</button>
     </div>
+    <p class="muted">Closing this window keeps ZEZHAconnect running in the Windows System Tray.</p>
   </div>
 
   <div class="card">
-    <h3>Files &amp; Clipboard</h3>
+    <h3>Files &amp; Chat</h3>
     <div class="row">
       <button id="sendFileBtn" class="secondary" disabled>Send File(s)</button>
       <button id="sendFolderBtn" class="secondary" disabled>Send Folder</button>
       <button id="openDownloadsBtn" class="secondary">Open Received</button>
     </div>
     <div class="progress"><div id="txBar"></div></div>
-    <p class="muted" id="txStatus">No active file transfer.</p>
+    <p class="muted" id="txStatus" style="margin-bottom:8px">No active file transfer.</p>
+    <div class="chat-log" id="chatLog"><div class="muted">No chat messages yet.</div></div>
+    <div class="row">
+      <input id="chatInput" type="text" placeholder="Message Laptop 2..." style="flex:1">
+      <button id="chatSendBtn" class="secondary" disabled>Send</button>
+    </div>
   </div>
 
   <div class="card">
     <h3>Unattended Access &amp; Security</h3>
-    <div class="between" style="margin-bottom:8px">
-      <span id="trustedLabel" style="font-size:13px">Trusted viewers: 0</span>
+    <div class="between" style="margin-bottom:6px">
+      <span id="trustedLabel" style="font-size:12px">Trusted viewers: 0</span>
       <div class="row">
         <button id="revokeTrust" class="secondary" disabled>Revoke trust</button>
         <button id="clearBlocked" class="secondary" disabled>Clear blocked (0)</button>
       </div>
     </div>
-    <div class="row" style="margin-bottom:8px">
-      <input id="devicePw" type="password" placeholder="Optional device password (unattended)" style="flex:1;min-width:180px">
+    <div class="row" style="margin-bottom:6px">
+      <input id="devicePw" type="password" placeholder="Optional device password (unattended)" style="flex:1;min-width:170px">
       <button id="savePw" class="secondary">Set password</button>
       <button id="clearPw" class="secondary">Clear</button>
     </div>
-    <p class="muted" id="pwStatus" style="margin-bottom:8px">Password: Not set</p>
-    <label class="check"><input type="checkbox" id="autoStart"> Start automatically when Windows boots</label>
+    <p class="muted" id="pwStatus" style="margin-bottom:6px">Password: Not set</p>
+    <label class="check"><input type="checkbox" id="autoStart"> Start automatically in tray when Windows boots</label>
   </div>
 
   <div class="card">
@@ -161,12 +105,12 @@
       <h3 style="margin:0">Server &amp; Audit Log</h3>
       <button id="refreshAudit" class="secondary">Refresh log</button>
     </div>
-    <div class="row" style="margin-top:8px">
+    <div class="row" style="margin-top:6px">
       <input id="serverUrl" type="text" style="flex:1" placeholder="wss://zezhaconnect-signal.zezhaconnect.workers.dev/ws">
       <button id="reconnect" class="secondary">Save &amp; reconnect</button>
     </div>
     <div class="audit" id="auditLog"></div>
-    <p class="muted">Ctrl+Alt+Del requires running <b>resources\install-service.bat</b> as Administrator once on this PC.</p>
+    <p class="muted">Ctrl+Alt+Del requires running <b>resources\install-service.bat</b> as Administrator once.</p>
   </div>
 
   <script>
@@ -180,33 +124,40 @@
 
     let ws = null, pc = null, dcMove = null, dcCtrl = null, dcFile = null;
     let stream = null, videoTrack = null, videoSender = null;
-    let monitors = [];
-    let activeMonitorIdx = 0;
+    let audioStream = null, audioSender = null, audioEnabled = false;
+    let monitors = [], activeMonitorIdx = 0;
     let screenInfo = { offsetX: 0, offsetY: 0, width: 1920, height: 1080 };
-    let currentPreset = "sharp";
-    let preferredCodec = "vp8";
-    let lastAdaptiveLevel = "sharp";
-    let sessionActive = false;
-    let sessionMode = "control"; // "control" | "view"
-    let inputBlocked = false;
+    let currentPreset = "sharp", preferredCodec = "vp8";
+    let sessionActive = false, sessionMode = "control", inputBlocked = false;
     let reconnectTimer = null, pingTimer = null, iceRestartTimer = null, clipTimer = null;
-    let lastPongAt = 0, reconnectAttempt = 0;
-    let iceQueue = [], remoteDescSet = false;
-    let currentCode = "", identity = null;
-    let trustedViewers = [], blockedUsers = [];
-    let pendingViewer = null;
-    let pwFailCount = 0, pwLockUntil = 0;
-    let lastClipText = "", lastClipWritten = "";
-    let fileRxMeta = new Map();
+    let lastPongAt = 0, reconnectAttempt = 0, iceQueue = [], remoteDescSet = false;
+    let currentCode = "", identity = null, trustedViewers = [], blockedUsers = [], pendingViewer = null;
+    let pwFailCount = 0, pwLockUntil = 0, lastClipText = "", lastClipWritten = "";
+    let fileRxMeta = new Map(), chatStarted = false;
+
+    const PRESETS = {
+      sharp: { minKbps: 1000, startKbps: 2200, maxKbps: 3500, maxFramerate: 30, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      fast:  { minKbps: 600,  startKbps: 1300, maxKbps: 2200, maxFramerate: 30, scaleResolutionDownBy: 1.5, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      clear: { minKbps: 1500, startKbps: 3000, maxKbps: 4500, maxFramerate: 24, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      smooth60: { minKbps: 1000, startKbps: 2400, maxKbps: 4500, maxFramerate: 60, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-framerate", contentHint: "motion" },
+    };
+    const getPreset = (n) => PRESETS[n] || PRESETS.sharp;
 
     function setStatus(text, kind = "") {
       const el = $("status");
       el.textContent = text;
       el.className = kind === "ok" ? "status-ok" : kind === "warn" ? "status-warn" : kind === "err" ? "status-err" : "";
     }
+    const formatCode = (c) => String(c || "").replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
+    const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-    function formatCode(c) {
-      return String(c || "").replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
+    function addChatLine(sender, text) {
+      const log = $("chatLog");
+      if (!chatStarted) { log.innerHTML = ""; chatStarted = true; }
+      const d = document.createElement("div");
+      d.innerHTML = `<b>${escapeHtml(sender)}:</b> ${escapeHtml(text)}`;
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
     }
 
     async function refreshAudit() {
@@ -216,82 +167,55 @@
         : "<div class='muted'>No events logged yet.</div>";
     }
 
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-    }
-
     function updateSecurityUI() {
       const tCount = trustedViewers.length;
-      if (tCount === 0) {
-        $("trustedLabel").textContent = "Trusted viewers: 0";
-        $("revokeTrust").disabled = true;
-      } else {
-        const who = trustedViewers[tCount - 1]?.email || `${tCount} user(s)`;
-        $("trustedLabel").textContent = tCount === 1 ? `Trusted: ${who}` : `Trusted viewers: ${tCount}`;
-        $("revokeTrust").disabled = false;
-      }
+      $("trustedLabel").textContent = tCount === 0 ? "Trusted viewers: 0" : tCount === 1 ? `Trusted: ${trustedViewers[0]?.email || "1 user"}` : `Trusted viewers: ${tCount}`;
+      $("revokeTrust").disabled = tCount === 0;
       $("clearBlocked").textContent = `Clear blocked (${blockedUsers.length})`;
       $("clearBlocked").disabled = blockedUsers.length === 0;
-      $("pwStatus").textContent = identity?.hasPassword
-        ? "Password: Set (unattended auto-connect enabled)"
-        : "Password: Not set";
+      $("pwStatus").textContent = identity?.hasPassword ? "Password: Set (unattended enabled)" : "Password: Not set";
       $("autoStart").checked = Boolean(identity?.autoStart);
     }
 
-    function isTrustedUser(userId) {
-      return Boolean(userId && trustedViewers.some((v) => v.userId === userId));
-    }
-
-    function isBlockedUser(userId) {
-      return Boolean(userId && blockedUsers.some((u) => u.userId === userId));
-    }
-
-    function controlAllowed() {
-      return sessionActive && sessionMode === "control" && !inputBlocked;
-    }
+    const isTrustedUser = (uid) => Boolean(uid && trustedViewers.some((v) => v.userId === uid));
+    const isBlockedUser = (uid) => Boolean(uid && blockedUsers.some((u) => u.userId === uid));
+    const controlAllowed = () => sessionActive && sessionMode === "control" && !inputBlocked;
 
     function stopTimers() {
-      for (const t of [reconnectTimer, pingTimer, iceRestartTimer, clipTimer]) {
-        if (t) { clearTimeout(t); clearInterval(t); }
-      }
+      for (const t of [reconnectTimer, pingTimer, iceRestartTimer, clipTimer]) { if (t) { clearTimeout(t); clearInterval(t); } }
       reconnectTimer = pingTimer = iceRestartTimer = clipTimer = null;
     }
-
     function stopSessionTimers() {
       if (iceRestartTimer) { clearTimeout(iceRestartTimer); iceRestartTimer = null; }
       if (clipTimer) { clearInterval(clipTimer); clipTimer = null; }
     }
 
+    function stopAudio() {
+      audioEnabled = false;
+      try { if (audioSender && pc) pc.removeTrack(audioSender); } catch {}
+      audioSender = null;
+      if (audioStream) { audioStream.getTracks().forEach((t) => t.stop()); audioStream = null; }
+    }
+
     function cleanupMedia() {
-      sessionActive = false;
-      pendingViewer = null;
-      iceQueue = [];
-      remoteDescSet = false;
+      sessionActive = false; pendingViewer = null; iceQueue = []; remoteDescSet = false;
       stopSessionTimers();
-      $("sendFileBtn").disabled = true;
-      $("sendFolderBtn").disabled = true;
+      stopAudio();
+      $("sendFileBtn").disabled = true; $("sendFolderBtn").disabled = true; $("chatSendBtn").disabled = true;
       try { window.zezhAgent.setSessionActive(false); } catch {}
       try { window.zezhAgent.input("R"); } catch {}
-      try { dcMove?.close(); } catch {}
-      try { dcCtrl?.close(); } catch {}
-      try { dcFile?.close(); } catch {}
+      try { dcMove?.close(); } catch {} try { dcCtrl?.close(); } catch {} try { dcFile?.close(); } catch {}
       dcMove = dcCtrl = dcFile = null;
-      try { pc?.close(); } catch {}
-      pc = null;
-      videoSender = null;
-      videoTrack = null;
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-        stream = null;
-      }
+      try { pc?.close(); } catch {} pc = null;
+      videoSender = null; videoTrack = null;
+      if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
       $("approval").style.display = "none";
     }
 
     function getRegisterEndpoint(wsUrl) {
       const u = new URL(wsUrl);
       u.protocol = u.protocol === "ws:" ? "http:" : "https:";
-      u.pathname = "/api/device/register";
-      u.search = "";
+      u.pathname = "/api/device/register"; u.search = "";
       return u.toString();
     }
 
@@ -300,26 +224,34 @@
         identity = await window.zezhAgent.getDeviceIdentity();
         trustedViewers = identity.trustedViewers || [];
         blockedUsers = identity.blockedUsers || [];
-        updateSecurityUI();
-        refreshAudit();
+        updateSecurityUI(); refreshAudit();
+        window.zezhAgent.checkUpdate().then((upd) => {
+          if (upd?.hasUpdate) {
+            $("updateText").textContent = `Update ${upd.latest} available!`;
+            $("updateBanner").style.display = "flex";
+            $("updateOpenBtn").onclick = () => window.zezhAgent.openUrl(upd.url);
+          }
+        }).catch(() => {});
       }
       if (identity.deviceCode && /^\d{9}$/.test(identity.deviceCode)) {
         currentCode = identity.deviceCode;
-        $("code").textContent = formatCode(currentCode);
+        const formatted = formatCode(currentCode);
+        $("code").textContent = formatted;
+        window.zezhAgent.updateTrayCode(formatted);
         return identity;
       }
       const res = await fetch(getRegisterEndpoint(cfg.SIGNALING_URL), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deviceSecret: identity.deviceSecret }),
       });
       if (!res.ok) throw new Error(`Register failed (${res.status})`);
       const data = await res.json();
       if (!data?.code || !/^\d{9}$/.test(data.code)) throw new Error("Invalid Device ID");
       const savedId = await window.zezhAgent.saveDeviceCode(data.code);
-      identity.deviceCode = savedId.deviceCode;
-      currentCode = identity.deviceCode;
-      $("code").textContent = formatCode(currentCode);
+      identity.deviceCode = savedId.deviceCode; currentCode = identity.deviceCode;
+      const formatted = formatCode(currentCode);
+      $("code").textContent = formatted;
+      window.zezhAgent.updateTrayCode(formatted);
       return identity;
     }
 
@@ -342,15 +274,11 @@
       MediaTrackNext: 176, MediaTrackPrevious: 177, MediaStop: 178, MediaPlayPause: 179,
     };
     const extendedKeys = new Set([
-      "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown",
-      "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
-      "ControlRight", "AltRight", "MetaLeft", "MetaRight", "ContextMenu",
-      "NumpadEnter", "NumpadDivide", "NumLock", "PrintScreen",
-      "BrowserBack", "BrowserForward", "BrowserRefresh",
-      "AudioVolumeMute", "AudioVolumeDown", "AudioVolumeUp",
+      "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Insert", "Delete", "Home", "End", "PageUp", "PageDown",
+      "ControlRight", "AltRight", "MetaLeft", "MetaRight", "ContextMenu", "NumpadEnter", "NumpadDivide", "NumLock", "PrintScreen",
+      "BrowserBack", "BrowserForward", "BrowserRefresh", "AudioVolumeMute", "AudioVolumeDown", "AudioVolumeUp",
       "MediaTrackNext", "MediaTrackPrevious", "MediaStop", "MediaPlayPause",
     ]);
-
     function vk(code) {
       if (vkMap[code]) return vkMap[code];
       if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
@@ -360,78 +288,37 @@
       return 0;
     }
 
-    function sendCtrlMsg(obj) {
-      if (dcCtrl && dcCtrl.readyState === "open") {
-        dcCtrl.send(JSON.stringify(obj));
-      }
-    }
-
+    function sendCtrlMsg(obj) { if (dcCtrl && dcCtrl.readyState === "open") dcCtrl.send(JSON.stringify(obj)); }
     function toPixel(nxRaw, nyRaw) {
-      const nx = Math.max(0, Math.min(1, Number(nxRaw) || 0));
-      const ny = Math.max(0, Math.min(1, Number(nyRaw) || 0));
-      return {
-        x: Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1)),
-        y: Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1)),
-      };
+      const nx = Math.max(0, Math.min(1, Number(nxRaw) || 0)), ny = Math.max(0, Math.min(1, Number(nyRaw) || 0));
+      return { x: Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1)), y: Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1)) };
     }
 
-    const PRESETS = {
-      sharp: { minKbps: 1000, startKbps: 2200, maxKbps: 3500, maxFramerate: 30, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
-      fast:  { minKbps: 600,  startKbps: 1300, maxKbps: 2200, maxFramerate: 30, scaleResolutionDownBy: 1.5, degradationPreference: "maintain-resolution", contentHint: "detail" },
-      clear: { minKbps: 1500, startKbps: 3000, maxKbps: 4500, maxFramerate: 24, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
-      smooth60: { minKbps: 1000, startKbps: 2400, maxKbps: 4500, maxFramerate: 60, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-framerate", contentHint: "motion" },
-    };
-
-    function getPreset(name) {
-      return PRESETS[name] || PRESETS.sharp;
-    }
-
-    // Inject stable min/start/max bitrate bounds into SDP (including VP8/VP9 lines with no existing fmtp)
     function tuneSdpBitrate(sdp, presetName) {
       const p = getPreset(presetName);
       if (!sdp) return sdp;
       const params = `x-google-min-bitrate=${p.minKbps};x-google-start-bitrate=${p.startKbps};x-google-max-bitrate=${p.maxKbps}`;
       const lines = sdp.split("\r\n");
-      const out = [];
+      const out = [], targetPts = new Set(), fmtpSeen = new Set();
       let inVideo = false;
-      const targetPts = new Set();
-      const fmtpSeen = new Set();
       for (const l of lines) {
-        if (l.startsWith("m=video ")) inVideo = true;
-        else if (l.startsWith("m=")) inVideo = false;
-        if (inVideo && l.startsWith("a=rtpmap:")) {
-          const m = l.match(/^a=rtpmap:(\d+)\s+(VP8|VP9|H264)\//i);
-          if (m) targetPts.add(m[1]);
-        }
-        if (inVideo && l.startsWith("a=fmtp:")) {
-          const pt = l.slice(7).split(" ")[0];
-          fmtpSeen.add(pt);
-        }
+        if (l.startsWith("m=video ")) inVideo = true; else if (l.startsWith("m=")) inVideo = false;
+        if (inVideo && l.startsWith("a=rtpmap:")) { const m = l.match(/^a=rtpmap:(\d+)\s+(VP8|VP9|H264)\//i); if (m) targetPts.add(m[1]); }
+        if (inVideo && l.startsWith("a=fmtp:")) fmtpSeen.add(l.slice(7).split(" ")[0]);
       }
       inVideo = false;
       for (const l of lines) {
-        if (l.startsWith("m=video ")) {
-          inVideo = true;
-          out.push(l);
-          out.push(`b=AS:${p.maxKbps}`);
-          continue;
-        }
+        if (l.startsWith("m=video ")) { inVideo = true; out.push(l); out.push(`b=AS:${p.maxKbps}`); continue; }
         if (l.startsWith("m=")) inVideo = false;
         if (inVideo && l.startsWith("b=AS:")) continue;
         if (inVideo && l.startsWith("a=fmtp:")) {
           const pt = l.slice(7).split(" ")[0];
-          if (targetPts.has(pt) && !l.includes("x-google-start-bitrate")) {
-            out.push(`${l};${params}`);
-            continue;
-          }
+          if (targetPts.has(pt) && !l.includes("x-google-start-bitrate")) { out.push(`${l};${params}`); continue; }
         }
         out.push(l);
         if (inVideo && l.startsWith("a=rtpmap:")) {
           const pt = l.slice(9).split(" ")[0];
-          if (targetPts.has(pt) && !fmtpSeen.has(pt)) {
-            out.push(`a=fmtp:${pt} ${params}`);
-            fmtpSeen.add(pt);
-          }
+          if (targetPts.has(pt) && !fmtpSeen.has(pt)) { out.push(`a=fmtp:${pt} ${params}`); fmtpSeen.add(pt); }
         }
       }
       return out.join("\r\n");
@@ -440,13 +327,8 @@
     async function applyEncoding(level) {
       if (!videoSender) return;
       const target = getPreset(level);
-      lastAdaptiveLevel = level;
       try { if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = target.contentHint; } catch {}
-      try {
-        if (videoTrack?.applyConstraints) {
-          await videoTrack.applyConstraints({ frameRate: { max: target.maxFramerate } }).catch(() => {});
-        }
-      } catch {}
+      try { if (videoTrack?.applyConstraints) await videoTrack.applyConstraints({ frameRate: { max: target.maxFramerate } }).catch(() => {}); } catch {}
       try {
         const params = videoSender.getParameters();
         if (!params.encodings || !params.encodings.length) params.encodings = [{}];
@@ -460,9 +342,30 @@
       } catch {}
     }
 
-    async function applyQuality(preset) {
-      currentPreset = PRESETS[preset] ? preset : "sharp";
-      await applyEncoding(currentPreset);
+    async function applyQuality(preset) { currentPreset = PRESETS[preset] ? preset : "sharp"; await applyEncoding(currentPreset); }
+
+    async function toggleRemoteAudio(enable) {
+      if (!pc) return;
+      if (!enable) {
+        stopAudio();
+        await renegotiate(false);
+        sendCtrlMsg({ type: "audio:state", enabled: false });
+        return;
+      }
+      if (audioEnabled) return;
+      try {
+        const tmp = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        tmp.getVideoTracks().forEach((t) => t.stop()); // Keep only system audio loopback track
+        const aTrack = tmp.getAudioTracks()[0];
+        if (!aTrack) { sendCtrlMsg({ type: "toast", message: "No system audio device available on Laptop 1." }); return; }
+        audioStream = new MediaStream([aTrack]);
+        audioSender = pc.addTrack(aTrack, audioStream);
+        audioEnabled = true;
+        await renegotiate(false);
+        sendCtrlMsg({ type: "audio:state", enabled: true });
+      } catch (err) {
+        sendCtrlMsg({ type: "toast", message: "Audio capture failed: " + (err?.message || err) });
+      }
     }
 
     function startClipboardWatcher() {
@@ -488,8 +391,7 @@
         const transceiver = pc.getTransceivers().find((t) => t.sender === sender);
         if (!transceiver?.setCodecPreferences) return;
         const score = (c) => {
-          const mime = (c.mimeType || "").toLowerCase();
-          const fmtp = (c.sdpFmtpLine || "").toLowerCase();
+          const mime = (c.mimeType || "").toLowerCase(), fmtp = (c.sdpFmtpLine || "").toLowerCase();
           if (codecPref === "vp9") {
             if (mime === "video/vp9" && fmtp.includes("profile-id=0")) return 1;
             if (mime === "video/vp9") return 2;
@@ -504,7 +406,6 @@
             if (mime === "video/vp9") return 4;
             return 5;
           }
-          // Default: VP8 (lowest CPU + zero software H.264 blur + fastest text refresh)
           if (mime === "video/vp8") return 1;
           if (mime === "video/vp9" && fmtp.includes("profile-id=0")) return 2;
           if (mime === "video/vp9") return 3;
@@ -517,15 +418,9 @@
 
     async function captureDesktop(sourceId, targetFps = 30) {
       try {
-        return await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: targetFps } },
-        });
+        return await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: targetFps } } });
       } catch {
-        return await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } },
-        });
+        return await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: { chromeMediaSource: "desktop", chromeMediaSourceId: sourceId, maxWidth: 1920, maxHeight: 1080, maxFrameRate: 30 } } });
       }
     }
 
@@ -536,27 +431,20 @@
       activeMonitorIdx = target.index;
       screenInfo = { offsetX: target.offsetX, offsetY: target.offsetY, width: target.width, height: target.height };
       try {
-        const nextStream = await captureDesktop(target.sourceId);
+        const nextStream = await captureDesktop(target.sourceId, getPreset(currentPreset).maxFramerate);
         const nextTrack = nextStream.getVideoTracks()[0];
         if (videoSender && nextTrack) {
           await videoSender.replaceTrack(nextTrack);
           if (stream) stream.getTracks().forEach((t) => t.stop());
-          stream = nextStream;
-          videoTrack = nextTrack;
+          stream = nextStream; videoTrack = nextTrack;
           await applyQuality(currentPreset);
           sendCtrlMsg({ type: "monitors:active", index: activeMonitorIdx, width: target.width, height: target.height });
         }
-      } catch (err) {
-        sendCtrlMsg({ type: "toast", message: "Monitor switch failed: " + (err?.message || err) });
-      }
+      } catch (err) { sendCtrlMsg({ type: "toast", message: "Monitor switch failed: " + (err?.message || err) }); }
     }
 
     function sendMonitorsList() {
-      sendCtrlMsg({
-        type: "monitors:list",
-        activeIndex: activeMonitorIdx,
-        monitors: monitors.map((m) => ({ index: m.index, label: m.label, width: m.width, height: m.height, primary: m.primary })),
-      });
+      sendCtrlMsg({ type: "monitors:list", activeIndex: activeMonitorIdx, monitors: monitors.map((m) => ({ index: m.index, label: m.label, width: m.width, height: m.height, primary: m.primary })) });
     }
 
     function handleMoveFast(raw) {
@@ -572,6 +460,28 @@
       try { handleInput(JSON.parse(raw)); } catch {}
     }
 
+    async function streamSingleFileToViewer(fullPath, relPath, size) {
+      if (!dcFile || dcFile.readyState !== "open") return;
+      const id = crypto.randomUUID();
+      dcFile.send(JSON.stringify({ type: "file:start", id, name: relPath.split("/").pop(), relPath, size }));
+      const idBytes = new TextEncoder().encode(id.padEnd(36, " "));
+      let offset = 0;
+      while (offset < size) {
+        await waitBufferedLow(dcFile);
+        const len = Math.min(CHUNK_SIZE, size - offset);
+        const chunk = await window.zezhAgent.readFileChunk(fullPath, offset, len);
+        const frame = new Uint8Array(36 + chunk.byteLength);
+        frame.set(idBytes, 0); frame.set(chunk, 36);
+        dcFile.send(frame);
+        offset += chunk.byteLength;
+        const pct = Math.min(100, Math.round((offset / Math.max(1, size)) * 100));
+        $("txBar").style.width = pct + "%";
+        $("txStatus").textContent = `Sending ${relPath}: ${pct}%`;
+      }
+      dcFile.send(JSON.stringify({ type: "file:end", id }));
+      window.zezhAgent.appendAudit("file_sent", `${relPath} (${size} bytes)`);
+    }
+
     async function handleInput(m) {
       if (m.type === "control:quality") { await applyQuality(m.preset); return; }
       if (m.type === "control:codec") {
@@ -581,26 +491,63 @@
         if (videoSender) { preferFastCodecs(videoSender, preferredCodec); requestIceRestart(); }
         return;
       }
+      if (m.type === "audio:toggle") { await toggleRemoteAudio(Boolean(m.enabled)); return; }
+      if (m.type === "lite:bg") {
+        const res = await window.zezhAgent.setLiteWallpaper(Boolean(m.enabled));
+        sendCtrlMsg({ type: "lite:state", active: res.active });
+        return;
+      }
+      if (m.type === "chat:msg") {
+        addChatLine("Laptop 2", String(m.text || "").slice(0, 500));
+        return;
+      }
       if (m.type === "monitor:select") { await switchMonitor(Number(m.index) || 0); return; }
       if (m.type === "monitors:request") { sendMonitorsList(); return; }
+      if (m.type === "keys:release") { window.zezhAgent.input("R"); return; }
+      if (!controlAllowed()) return;
+
       if (m.type === "clipboard:set") {
-        if (!controlAllowed()) return;
         const txt = String(m.text || "").slice(0, 200000);
-        lastClipWritten = txt;
-        lastClipText = txt;
+        lastClipWritten = txt; lastClipText = txt;
         await window.zezhAgent.writeClipboard(txt);
-        if (m.paste) window.zezhAgent.input("COMBO 162,0 86,0"); // Ctrl+V
+        if (m.paste) window.zezhAgent.input("COMBO 162,0 86,0");
+        return;
+      }
+      if (m.type === "clipboard:get-image") {
+        const res = await window.zezhAgent.readClipboardImage();
+        if (res.ok) sendCtrlMsg({ type: "clipboard:image", base64: res.base64, size: res.size });
+        else sendCtrlMsg({ type: "toast", message: res.message || "No image in clipboard" });
+        return;
+      }
+      if (m.type === "clipboard:set-image") {
+        const ok = await window.zezhAgent.writeClipboardImage(m.base64);
+        if (ok && m.paste) window.zezhAgent.input("COMBO 162,0 86,0");
+        sendCtrlMsg({ type: "toast", message: ok ? "Image copied to Laptop 1 clipboard!" : "Invalid image data" });
+        return;
+      }
+      if (m.type === "fm:list") {
+        const res = await window.zezhAgent.fmList(m.path || "");
+        sendCtrlMsg({ type: "fm:list", ...res });
+        return;
+      }
+      if (m.type === "fm:download") {
+        const st = await window.zezhAgent.fmStatFile(m.fullPath);
+        if (!st.ok) { sendCtrlMsg({ type: "toast", message: "Cannot read file: " + st.error }); return; }
+        await streamSingleFileToViewer(st.fullPath, st.name, st.size);
+        refreshAudit();
+        return;
+      }
+      if (m.type === "system:action") {
+        const res = await window.zezhAgent.systemAction(m.action);
+        sendCtrlMsg({ type: "toast", message: res.message });
+        refreshAudit();
         return;
       }
       if (m.type === "system:sas") {
-        if (!controlAllowed()) return;
         const res = await window.zezhAgent.sendSas();
         sendCtrlMsg({ type: "toast", message: res.ok ? "Ctrl+Alt+Del sent!" : res.message });
         return;
       }
-      if (m.type === "keys:release") { window.zezhAgent.input("R"); return; }
-      if (!controlAllowed()) return;
-
       if (m.type === "key:combo" && Array.isArray(m.keys)) {
         const tokens = m.keys.map((c) => { const v = vk(c); return v ? `${v},${extendedKeys.has(c) ? 1 : 0}` : ""; }).filter(Boolean);
         if (tokens.length) window.zezhAgent.input(`COMBO ${tokens.join(" ")}`);
@@ -645,15 +592,12 @@
           const meta = fileRxMeta.get(m.id);
           fileRxMeta.delete(m.id);
           $("txBar").style.width = "100%";
-          $("txStatus").textContent = `Saved: ${meta?.name || "file"} -> Downloads\\ZEZHAconnect`;
-          if (dcFile && dcFile.readyState === "open") {
-            dcFile.send(JSON.stringify({ type: "file:done", id: m.id, ok: res.ok, bytes: res.bytes || 0 }));
-          }
+          $("txStatus").textContent = `Saved: ${meta?.name || "file"}`;
+          if (dcFile && dcFile.readyState === "open") dcFile.send(JSON.stringify({ type: "file:done", id: m.id, ok: res.ok, bytes: res.bytes || 0 }));
           refreshAudit();
         }
         return;
       }
-      // Binary chunk frame: first 36 bytes = UTF-8 transferId padded with spaces/nulls, rest = payload
       const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(await data.arrayBuffer());
       if (bytes.byteLength < 36) return;
       const id = new TextDecoder().decode(bytes.subarray(0, 36)).trim();
@@ -679,57 +623,30 @@
     }
 
     async function sendOutgoingFiles(mode) {
-      if (!dcFile || dcFile.readyState !== "open") {
-        $("txStatus").textContent = "Connect a viewer first.";
-        return;
-      }
+      if (!dcFile || dcFile.readyState !== "open") { $("txStatus").textContent = "Connect a viewer first."; return; }
       const files = await window.zezhAgent.pickOutgoingFiles(mode);
       if (!files.length) return;
-      for (const f of files) {
-        const id = crypto.randomUUID();
-        dcFile.send(JSON.stringify({ type: "file:start", id, name: f.relPath.split("/").pop(), relPath: f.relPath, size: f.size }));
-        const idBytes = new TextEncoder().encode(id.padEnd(36, " "));
-        let offset = 0;
-        while (offset < f.size) {
-          await waitBufferedLow(dcFile);
-          const len = Math.min(CHUNK_SIZE, f.size - offset);
-          const chunk = await window.zezhAgent.readFileChunk(f.fullPath, offset, len);
-          const frame = new Uint8Array(36 + chunk.byteLength);
-          frame.set(idBytes, 0);
-          frame.set(chunk, 36);
-          dcFile.send(frame);
-          offset += chunk.byteLength;
-          const pct = Math.min(100, Math.round((offset / Math.max(1, f.size)) * 100));
-          $("txBar").style.width = pct + "%";
-          $("txStatus").textContent = `Sending ${f.relPath}: ${pct}%`;
-        }
-        dcFile.send(JSON.stringify({ type: "file:end", id }));
-        window.zezhAgent.appendAudit("file_sent", `${f.relPath} (${f.size} bytes)`);
-      }
+      for (const f of files) await streamSingleFileToViewer(f.fullPath, f.relPath, f.size);
       $("txStatus").textContent = `Sent ${files.length} file(s)!`;
       refreshAudit();
     }
 
     async function flushIceQueue() {
       if (!pc || !remoteDescSet) return;
-      while (iceQueue.length) {
-        try { await pc.addIceCandidate(iceQueue.shift()); } catch {}
-      }
+      while (iceQueue.length) { try { await pc.addIceCandidate(iceQueue.shift()); } catch {} }
     }
 
-    async function doIceRestart(iceServers) {
+    async function renegotiate(iceRestart = true, iceServers = null) {
       if (!pc || !ws || ws.readyState !== WebSocket.OPEN) return;
       try {
         if (Array.isArray(iceServers) && iceServers.length && pc.setConfiguration) {
           pc.setConfiguration({ iceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
         }
-        iceQueue = [];
-        remoteDescSet = false;
-        const offer = await pc.createOffer({ iceRestart: true });
+        iceQueue = []; remoteDescSet = false;
+        const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
         offer.sdp = tuneSdpBitrate(offer.sdp, currentPreset);
         await pc.setLocalDescription(offer);
         ws.send(JSON.stringify({ type: "signal:offer", data: offer }));
-        setStatus("Recovering connection...", "warn");
       } catch {}
     }
 
@@ -746,11 +663,7 @@
       try { window.zezhAgent.setSessionActive(true); } catch {}
       try {
         monitors = await window.zezhAgent.getMonitors();
-        if (!monitors.length || !monitors[0].sourceId) {
-          setStatus("Could not access primary screen.", "err");
-          cleanupMedia();
-          return;
-        }
+        if (!monitors.length || !monitors[0].sourceId) { setStatus("Could not access primary screen.", "err"); cleanupMedia(); return; }
         activeMonitorIdx = 0;
         const mon = monitors[0];
         screenInfo = { offsetX: mon.offsetX, offsetY: mon.offsetY, width: mon.width, height: mon.height };
@@ -768,30 +681,21 @@
 
         dcCtrl = pc.createDataChannel("input-ctrl", { ordered: true });
         dcCtrl.onopen = () => {
+          $("chatSendBtn").disabled = false;
           sendMonitorsList();
           sendCtrlMsg({ type: "session:state", mode: sessionMode, inputBlocked });
           startClipboardWatcher();
         };
         dcCtrl.onmessage = (e) => handleMoveFast(e.data);
-        dcCtrl.onclose = () => { try { window.zezhAgent.input("R"); } catch {} };
+        dcCtrl.onclose = () => { $("chatSendBtn").disabled = true; try { window.zezhAgent.input("R"); } catch {} };
 
         dcFile = pc.createDataChannel("file-tx", { ordered: true });
         dcFile.binaryType = "arraybuffer";
-        dcFile.onopen = () => {
-          $("sendFileBtn").disabled = false;
-          $("sendFolderBtn").disabled = false;
-        };
-        dcFile.onclose = () => {
-          $("sendFileBtn").disabled = true;
-          $("sendFolderBtn").disabled = true;
-        };
+        dcFile.onopen = () => { $("sendFileBtn").disabled = false; $("sendFolderBtn").disabled = false; };
+        dcFile.onclose = () => { $("sendFileBtn").disabled = true; $("sendFolderBtn").disabled = true; };
         dcFile.onmessage = (e) => handleFileMessage(e.data);
 
-        pc.onicecandidate = (e) => {
-          if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate }));
-          }
-        };
+        pc.onicecandidate = (e) => { if (e.candidate && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate })); };
         pc.onconnectionstatechange = () => {
           const s = pc?.connectionState;
           if (!s) return;
@@ -801,12 +705,8 @@
             setStatus(isAuto ? `Reconnected (${sessionMode})` : `Connected (${sessionMode})`, "ok");
           } else if (s === "disconnected") {
             setStatus("Network interrupted — auto-recovering...", "warn");
-            if (!iceRestartTimer) {
-              iceRestartTimer = setTimeout(() => { iceRestartTimer = null; requestIceRestart(); }, 3000);
-            }
-          } else if (s === "failed") {
-            requestIceRestart();
-          }
+            if (!iceRestartTimer) iceRestartTimer = setTimeout(() => { iceRestartTimer = null; requestIceRestart(); }, 3000);
+          } else if (s === "failed") requestIceRestart();
         };
 
         const offer = await pc.createOffer();
@@ -817,10 +717,7 @@
           window.zezhAgent.appendAudit("session_start", `${viewerInfo?.email || "viewer"} mode=${sessionMode} auto=${Boolean(isAuto)}`);
           refreshAudit();
         }
-      } catch (err) {
-        setStatus("Capture error: " + (err?.message || err), "err");
-        cleanupMedia();
-      }
+      } catch (err) { setStatus("Capture error: " + (err?.message || err), "err"); cleanupMedia(); }
     }
 
     function buildHostUrl(base, code) {
@@ -839,40 +736,23 @@
 
     async function connect() {
       stopTimers();
-      if (ws) {
-        const old = ws; ws = null;
-        old.onopen = old.onmessage = old.onerror = old.onclose = null;
-        try { old.close(1000, "Reconnecting"); } catch {}
-      }
-      if (!navigator.onLine) {
-        setStatus("No internet — waiting to reconnect automatically...", "warn");
-        scheduleReconnect(false);
-        return;
-      }
+      if (ws) { const old = ws; ws = null; old.onopen = old.onmessage = old.onerror = old.onclose = null; try { old.close(1000, "Reconnecting"); } catch {} }
+      if (!navigator.onLine) { setStatus("No internet — waiting to reconnect...", "warn"); scheduleReconnect(false); return; }
       let id;
       try { id = await ensurePermanentIdentity(); }
       catch (err) { setStatus((err?.message || "Connection error") + " — retrying...", "warn"); scheduleReconnect(false); return; }
 
       let targetUrl;
-      try { targetUrl = buildHostUrl(cfg.SIGNALING_URL, id.deviceCode); }
-      catch { setStatus("Invalid signaling URL.", "err"); return; }
+      try { targetUrl = buildHostUrl(cfg.SIGNALING_URL, id.deviceCode); } catch { setStatus("Invalid signaling URL.", "err"); return; }
 
       const sock = new WebSocket(targetUrl);
-      ws = sock;
-      lastPongAt = Date.now();
-
+      ws = sock; lastPongAt = Date.now();
       sock.onopen = () => {
         if (ws !== sock) return;
-        reconnectAttempt = 0;
-        lastPongAt = Date.now();
+        reconnectAttempt = 0; lastPongAt = Date.now();
         pingTimer = setInterval(() => {
           if (ws !== sock) return;
-          if (Date.now() - lastPongAt > 35000) {
-            try { sock.close(); } catch {}
-            cleanupMedia();
-            scheduleReconnect(true);
-            return;
-          }
+          if (Date.now() - lastPongAt > 35000) { try { sock.close(); } catch {} cleanupMedia(); scheduleReconnect(true); return; }
           if (sock.readyState === WebSocket.OPEN) sock.send("ping");
         }, 15000);
         sock.send(JSON.stringify({ type: "host:auth", deviceSecret: id.deviceSecret }));
@@ -886,43 +766,33 @@
 
         if (m.type === "host:registered") {
           currentCode = m.code;
-          $("code").textContent = formatCode(m.code);
+          const formatted = formatCode(m.code);
+          $("code").textContent = formatted;
+          window.zezhAgent.updateTrayCode(formatted);
           setStatus("Online — waiting for viewer", "ok");
         } else if (m.type === "host:approval-request") {
-          if (isBlockedUser(m.viewerUserId)) {
-            sock.send(JSON.stringify({ type: "host:reject" }));
-            return;
-          }
+          if (isBlockedUser(m.viewerUserId)) { sock.send(JSON.stringify({ type: "host:reject" })); return; }
           pendingViewer = { userId: m.viewerUserId || null, email: m.viewerEmail || "", name: m.viewerName || "", mode: m.mode || "control" };
-
-          // 1) Trusted account auto-approve
           if (isTrustedUser(m.viewerUserId)) {
             $("approval").style.display = "none";
             setStatus("Trusted viewer connecting automatically...", "ok");
             sock.send(JSON.stringify({ type: "host:approve", auto: true, trust: true }));
             return;
           }
-          // 2) Device password unattended auto-approve (rate-limited)
           if (identity?.hasPassword && m.accessPassword) {
-            if (Date.now() < pwLockUntil) {
-              sock.send(JSON.stringify({ type: "host:reject" }));
-              return;
-            }
+            if (Date.now() < pwLockUntil) { sock.send(JSON.stringify({ type: "host:reject" })); return; }
             const ok = await window.zezhAgent.verifyDevicePassword(m.accessPassword);
             if (ok) {
-              pwFailCount = 0;
-              $("approval").style.display = "none";
-              setStatus("Unattended password verified — connecting...", "ok");
+              pwFailCount = 0; $("approval").style.display = "none";
               sock.send(JSON.stringify({ type: "host:approve", auto: true, trust: true }));
               return;
-            } else {
-              pwFailCount += 1;
-              if (pwFailCount >= 5) { pwLockUntil = Date.now() + 120000; pwFailCount = 0; }
-              window.zezhAgent.appendAudit("password_failed", m.viewerEmail || m.viewerName || "unknown");
-              refreshAudit();
-              sock.send(JSON.stringify({ type: "host:reject" }));
-              return;
             }
+            pwFailCount += 1;
+            if (pwFailCount >= 5) { pwLockUntil = Date.now() + 120000; pwFailCount = 0; }
+            window.zezhAgent.appendAudit("password_failed", m.viewerEmail || m.viewerName || "unknown");
+            refreshAudit();
+            sock.send(JSON.stringify({ type: "host:reject" }));
+            return;
           }
           if (sessionActive && pc && pc.connectionState === "connected") return;
           if (sessionActive || pc) cleanupMedia();
@@ -937,12 +807,11 @@
           }
           await startSession(m.iceServers, { email: m.viewerEmail, mode: pendingViewer?.mode || "control" }, Boolean(m.auto));
         } else if (m.type === "host:ice-servers") {
-          await doIceRestart(m.iceServers);
+          await renegotiate(true, m.iceServers);
         } else if (m.type === "session:ice-restart") {
           requestIceRestart();
         } else if (m.type === "host:trusted-cleared") {
           updateSecurityUI();
-          setStatus("Trusted viewers cleared.");
         } else if (m.type === "signal:answer" && pc) {
           await pc.setRemoteDescription(m.data);
           remoteDescSet = true;
@@ -953,22 +822,13 @@
           else iceQueue.push(m.data);
         } else if (m.type === "session:end") {
           window.zezhAgent.appendAudit("session_end", m.message || "ended");
-          refreshAudit();
-          cleanupMedia();
+          refreshAudit(); cleanupMedia();
           setStatus((m.message || "Session ended") + " — ready for reconnect");
-        } else if (m.type === "error") {
-          setStatus("Error: " + m.message, "err");
-        }
+        } else if (m.type === "error") setStatus("Error: " + m.message, "err");
       };
 
       sock.onerror = () => { if (ws === sock) setStatus("Network error — retrying...", "warn"); };
-      sock.onclose = () => {
-        if (ws !== sock) return;
-        stopTimers();
-        cleanupMedia();
-        setStatus("Disconnected — reconnecting automatically...", "warn");
-        scheduleReconnect(false);
-      };
+      sock.onclose = () => { if (ws !== sock) return; stopTimers(); cleanupMedia(); setStatus("Disconnected — reconnecting...", "warn"); scheduleReconnect(false); };
     }
 
     window.addEventListener("online", () => {
@@ -982,64 +842,27 @@
       $("approval").style.display = "none";
       if (pendingViewer) {
         pendingViewer.mode = mode;
-        if (pendingViewer.userId) {
-          trustedViewers = await window.zezhAgent.addTrustedViewer(pendingViewer);
-          updateSecurityUI();
-        }
+        if (pendingViewer.userId) { trustedViewers = await window.zezhAgent.addTrustedViewer(pendingViewer); updateSecurityUI(); }
       }
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "host:approve", trust: true, auto: false }));
-      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:approve", trust: true, auto: false }));
     }
 
     $("allow").onclick = () => approvePending("control");
     $("allowView").onclick = () => approvePending("view");
-    $("reject").onclick = () => {
-      $("approval").style.display = "none";
-      pendingViewer = null;
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:reject" }));
-      setStatus("Rejected — waiting for viewer");
-    };
+    $("reject").onclick = () => { $("approval").style.display = "none"; pendingViewer = null; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:reject" })); };
     $("blockPending").onclick = async () => {
       if (!pendingViewer?.userId) return;
       blockedUsers = await window.zezhAgent.addBlockedUser(pendingViewer);
       trustedViewers = await window.zezhAgent.getTrustedViewers();
       updateSecurityUI();
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:block-user", userId: pendingViewer.userId }));
-      $("approval").style.display = "none";
-      pendingViewer = null;
-      refreshAudit();
+      $("approval").style.display = "none"; pendingViewer = null; refreshAudit();
     };
-    $("revokeTrust").onclick = async () => {
-      trustedViewers = await window.zezhAgent.revokeTrustedViewers();
-      updateSecurityUI();
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:revoke-trusted" }));
-      refreshAudit();
-    };
-    $("clearBlocked").onclick = async () => {
-      blockedUsers = await window.zezhAgent.clearBlockedUsers();
-      updateSecurityUI();
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:clear-blocked" }));
-      refreshAudit();
-    };
-    $("savePw").onclick = async () => {
-      const res = await window.zezhAgent.setDevicePassword($("devicePw").value);
-      identity.hasPassword = res.hasPassword;
-      $("devicePw").value = "";
-      updateSecurityUI();
-      refreshAudit();
-    };
-    $("clearPw").onclick = async () => {
-      const res = await window.zezhAgent.setDevicePassword("");
-      identity.hasPassword = res.hasPassword;
-      updateSecurityUI();
-      refreshAudit();
-    };
-    $("autoStart").onchange = async () => {
-      const res = await window.zezhAgent.setAutoStart($("autoStart").checked);
-      identity.autoStart = res.autoStart;
-      refreshAudit();
-    };
+    $("revokeTrust").onclick = async () => { trustedViewers = await window.zezhAgent.revokeTrustedViewers(); updateSecurityUI(); if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:revoke-trusted" })); refreshAudit(); };
+    $("clearBlocked").onclick = async () => { blockedUsers = await window.zezhAgent.clearBlockedUsers(); updateSecurityUI(); if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "host:clear-blocked" })); refreshAudit(); };
+    $("savePw").onclick = async () => { const res = await window.zezhAgent.setDevicePassword($("devicePw").value); identity.hasPassword = res.hasPassword; $("devicePw").value = ""; updateSecurityUI(); refreshAudit(); };
+    $("clearPw").onclick = async () => { const res = await window.zezhAgent.setDevicePassword(""); identity.hasPassword = res.hasPassword; updateSecurityUI(); refreshAudit(); };
+    $("autoStart").onchange = async () => { const res = await window.zezhAgent.setAutoStart($("autoStart").checked); identity.autoStart = res.autoStart; refreshAudit(); };
     $("pauseInput").onclick = () => {
       inputBlocked = !inputBlocked;
       if (inputBlocked) window.zezhAgent.input("R");
@@ -1050,23 +873,19 @@
     $("sendFileBtn").onclick = () => sendOutgoingFiles("files");
     $("sendFolderBtn").onclick = () => sendOutgoingFiles("folder");
     $("openDownloadsBtn").onclick = () => window.zezhAgent.openDownloads();
+    $("chatSendBtn").onclick = () => {
+      const txt = $("chatInput").value.trim();
+      if (!txt) return;
+      sendCtrlMsg({ type: "chat:msg", text: txt });
+      addChatLine("You", txt);
+      $("chatInput").value = "";
+    };
+    $("chatInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("chatSendBtn").click(); });
     $("refreshAudit").onclick = refreshAudit;
-    $("stop").onclick = () => {
-      try { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "session:end" })); } catch {}
-      cleanupMedia();
-      setStatus("Stopped — ready for reconnect");
-    };
-    $("copyCode").onclick = async () => {
-      if (!currentCode) return;
-      try { await navigator.clipboard.writeText(currentCode); setStatus("Code copied!", "ok"); } catch {}
-    };
+    $("stop").onclick = () => { try { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "session:end" })); } catch {} cleanupMedia(); setStatus("Stopped — ready for reconnect"); };
+    $("copyCode").onclick = async () => { if (!currentCode) return; try { await navigator.clipboard.writeText(currentCode); setStatus("Code copied!", "ok"); } catch {} };
     $("serverUrl").value = cfg.SIGNALING_URL;
-    $("reconnect").onclick = () => {
-      cfg.SIGNALING_URL = $("serverUrl").value.trim();
-      localStorage.setItem("zezh_server", cfg.SIGNALING_URL);
-      reconnectAttempt = 0;
-      connect();
-    };
+    $("reconnect").onclick = () => { cfg.SIGNALING_URL = $("serverUrl").value.trim(); localStorage.setItem("zezh_server", cfg.SIGNALING_URL); reconnectAttempt = 0; connect(); };
 
     connect();
   </script>

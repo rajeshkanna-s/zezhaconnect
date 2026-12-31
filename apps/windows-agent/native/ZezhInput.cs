@@ -123,6 +123,16 @@ internal static class ZezhInput {
     [DllImport("user32.dll")]
     private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
 
+    private const uint SPI_GETDESKWALLPAPER = 0x0073;
+    private const uint SPI_SETDESKWALLPAPER = 0x0014;
+    private const uint SPIF_SENDCHANGE = 0x0002;
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, System.Text.StringBuilder pvParam, uint fWinIni);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, string pvParam, uint fWinIni);
+
     [DllImport("user32.dll")]
     private static extern bool SetProcessDPIAware();
 
@@ -342,6 +352,14 @@ internal static class ZezhInput {
                     PrintScreenInfo();
                 } else if (cmd == "MONITORS") {
                     PrintMonitors();
+                } else if (cmd == "WP_GET") {
+                    var sb = new System.Text.StringBuilder(512);
+                    SystemParametersInfoW(SPI_GETDESKWALLPAPER, (uint)sb.Capacity, sb, 0);
+                    Console.WriteLine("WP " + sb.ToString());
+                    Console.Out.Flush();
+                } else if (cmd == "WP_SET") {
+                    string wp = line.Length > 7 ? line.Substring(7) : "";
+                    SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, wp, SPIF_SENDCHANGE);
                 } else if (cmd == "PING") {
                     Console.WriteLine("PONG");
                     Console.Out.Flush();
