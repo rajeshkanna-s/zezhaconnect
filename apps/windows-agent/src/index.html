@@ -41,6 +41,7 @@
     }
     button.secondary { background: #1e293b; border-color: #475569; }
     button.danger { background: #b91c1c; border-color: #dc2626; }
+    button.small { padding: 6px 10px; font-size: 12px; }
     input {
       width: 100%;
       padding: 10px 12px;
@@ -58,8 +59,20 @@
       padding: 14px;
       margin: 12px 0;
     }
+    .trust-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #0f172a;
+      border: 1px solid #26344f;
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin: 12px 0;
+      font-size: 13px;
+    }
     .muted { color: #94a3b8; font-size: 13px; }
     .status-ok { color: #4ade80; }
+    .status-warn { color: #fbbf24; }
     .status-err { color: #f87171; }
     .divider { border: 0; border-top: 1px solid #26344f; margin: 16px 0; }
     .pill {
@@ -77,16 +90,22 @@
 <body>
   <div class="card">
     <h1>ZEZHAconnect Host</h1>
-    <span class="pill" id="idPill">v1.2 &bull; Permanent Device ID &bull; 60fps H.264</span>
-    <p class="muted">This 9-digit ID stays permanently bound to this PC. Keep this app open to accept one viewer at a time.</p>
+    <span class="pill" id="idPill">v1.3 &bull; Permanent ID &bull; Auto-Reconnect &bull; 60fps</span>
+    <p class="muted">Your 9-digit Device ID stays permanent on this PC. Approve a viewer once — future reconnects happen automatically even after internet drops.</p>
 
     <div class="code" id="code">--- --- ---</div>
     <p>Status: <b id="status">Starting...</b></p>
 
     <div id="approval" class="approval" style="display:none">
-      <h3 id="approvalText" style="margin:0 0 10px"></h3>
-      <button id="allow">Allow control</button>
+      <h3 id="approvalText" style="margin:0 0 6px"></h3>
+      <p class="muted" style="margin:0 0 10px">One-time approval: once allowed, this verified account reconnects automatically without asking again.</p>
+      <button id="allow">Allow control (remember)</button>
       <button id="reject" class="secondary">Reject</button>
+    </div>
+
+    <div class="trust-bar">
+      <span id="trustedLabel">Trusted viewers: 0</span>
+      <button id="revokeTrust" class="secondary small" disabled>Revoke trust</button>
     </div>
 
     <div style="margin:10px 0">
@@ -100,7 +119,7 @@
     <input id="serverUrl" placeholder="wss://zezhaconnect-signal.zezhaconnect.workers.dev/ws">
     <button id="reconnect" class="secondary">Save server &amp; reconnect</button>
 
-    <p class="muted" style="margin-top:14px">Native Win32 SendInput + Per-Monitor DPI v2 + H.264 priority. Admin/UAC prompts and Ctrl+Alt+Del require a Phase 2 Windows Service.</p>
+    <p class="muted" style="margin-top:14px">Native Win32 SendInput + Per-Monitor DPI v2 + H.264 priority + Auto ICE restart. Admin/UAC prompts require a Phase 2 Windows Service.</p>
   </div>
 
   <script>
@@ -122,56 +141,52 @@
     let sessionActive = false;
     let reconnectTimer = null;
     let pingTimer = null;
+    let iceRestartTimer = null;
+    let lastPongAt = 0;
+    let reconnectAttempt = 0;
     let iceQueue = [];
     let remoteDescSet = false;
     let currentCode = "";
     let identity = null;
+    let trustedViewers = [];
+    let pendingViewer = null;
+    let activeViewerUserId = null;
     let screenInfo = { offsetX: 0, offsetY: 0, width: 1920, height: 1080 };
+
+    const RECONNECT_DELAYS = [1000, 1500, 2000, 3000, 4000, 5000];
+
+    function setStatus(text, kind = "") {
+      const el = $("status");
+      el.textContent = text;
+      el.className =
+        kind === "ok"
+          ? "status-ok"
+          : kind === "warn"
+            ? "status-warn"
+            : kind === "err"
+              ? "status-err"
+              : "";
+    }
 
     function formatCode(c) {
       return String(c || "").replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
     }
 
-    function getRegisterEndpoint(wsUrl) {
-      const u = new URL(wsUrl);
-      u.protocol = u.protocol === "ws:" ? "http:" : "https:";
-      u.pathname = "/api/device/register";
-      u.search = "";
-      return u.toString();
+    function updateTrustedUI() {
+      const count = trustedViewers.length;
+      if (count === 0) {
+        $("trustedLabel").textContent = "Trusted viewers: 0";
+        $("revokeTrust").disabled = true;
+      } else {
+        const who = trustedViewers[trustedViewers.length - 1]?.email || `${count} user(s)`;
+        $("trustedLabel").textContent =
+          count === 1 ? `Trusted (auto-allow): ${who}` : `Trusted viewers: ${count} (auto-allow)`;
+        $("revokeTrust").disabled = false;
+      }
     }
 
-    async function ensurePermanentIdentity() {
-      if (!identity) {
-        identity = await window.zezhAgent.getDeviceIdentity();
-      }
-      if (identity.deviceCode && /^\d{9}$/.test(identity.deviceCode)) {
-        currentCode = identity.deviceCode;
-        $("code").textContent = formatCode(currentCode);
-        return identity;
-      }
-      const res = await fetch(getRegisterEndpoint(cfg.SIGNALING_URL), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deviceSecret: identity.deviceSecret }),
-      });
-      if (!res.ok) {
-        const errText = await res.text().catch(() => "");
-        throw new Error(`Could not register permanent Device ID (${res.status}): ${errText}`);
-      }
-      const data = await res.json();
-      if (!data?.code || !/^\d{9}$/.test(data.code)) {
-        throw new Error("Server returned invalid Device ID");
-      }
-      identity = await window.zezhAgent.saveDeviceCode(data.code);
-      currentCode = identity.deviceCode;
-      $("code").textContent = formatCode(currentCode);
-      return identity;
-    }
-
-    function setStatus(text, kind = "") {
-      const el = $("status");
-      el.textContent = text;
-      el.className = kind === "ok" ? "status-ok" : kind === "err" ? "status-err" : "";
+    function isTrustedUser(userId) {
+      return Boolean(userId && trustedViewers.some((v) => v.userId === userId));
     }
 
     function stopTimers() {
@@ -183,12 +198,22 @@
         clearInterval(pingTimer);
         pingTimer = null;
       }
+      if (iceRestartTimer) {
+        clearTimeout(iceRestartTimer);
+        iceRestartTimer = null;
+      }
     }
 
     function cleanupMedia() {
       sessionActive = false;
+      activeViewerUserId = null;
+      pendingViewer = null;
       iceQueue = [];
       remoteDescSet = false;
+      if (iceRestartTimer) {
+        clearTimeout(iceRestartTimer);
+        iceRestartTimer = null;
+      }
       try { window.zezhAgent.setSessionActive(false); } catch {}
       try { window.zezhAgent.input("R"); } catch {}
       try { dcMove?.close(); } catch {}
@@ -204,6 +229,44 @@
         stream = null;
       }
       $("approval").style.display = "none";
+    }
+
+    function getRegisterEndpoint(wsUrl) {
+      const u = new URL(wsUrl);
+      u.protocol = u.protocol === "ws:" ? "http:" : "https:";
+      u.pathname = "/api/device/register";
+      u.search = "";
+      return u.toString();
+    }
+
+    async function ensurePermanentIdentity() {
+      if (!identity) {
+        identity = await window.zezhAgent.getDeviceIdentity();
+        trustedViewers = await window.zezhAgent.getTrustedViewers();
+        updateTrustedUI();
+      }
+      if (identity.deviceCode && /^\d{9}$/.test(identity.deviceCode)) {
+        currentCode = identity.deviceCode;
+        $("code").textContent = formatCode(currentCode);
+        return identity;
+      }
+      const res = await fetch(getRegisterEndpoint(cfg.SIGNALING_URL), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deviceSecret: identity.deviceSecret }),
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`Register failed (${res.status}): ${errText}`);
+      }
+      const data = await res.json();
+      if (!data?.code || !/^\d{9}$/.test(data.code)) {
+        throw new Error("Server returned invalid Device ID");
+      }
+      identity = await window.zezhAgent.saveDeviceCode(data.code);
+      currentCode = identity.deviceCode;
+      $("code").textContent = formatCode(currentCode);
+      return identity;
     }
 
     const vkMap = {
@@ -247,9 +310,10 @@
     function toPixel(nxRaw, nyRaw) {
       const nx = Math.max(0, Math.min(1, Number(nxRaw) || 0));
       const ny = Math.max(0, Math.min(1, Number(nyRaw) || 0));
-      const x = Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1));
-      const y = Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1));
-      return { x, y };
+      return {
+        x: Math.round(screenInfo.offsetX + nx * Math.max(1, screenInfo.width - 1)),
+        y: Math.round(screenInfo.offsetY + ny * Math.max(1, screenInfo.height - 1)),
+      };
     }
 
     async function applyQuality(preset) {
@@ -280,9 +344,7 @@
       };
       const target = presets[currentPreset] || presets.balanced;
       try {
-        if (videoTrack && "contentHint" in videoTrack) {
-          videoTrack.contentHint = target.contentHint;
-        }
+        if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = target.contentHint;
       } catch {}
       try {
         const params = videoSender.getParameters();
@@ -303,7 +365,6 @@
         if (!caps?.codecs?.length) return;
         const transceiver = pc.getTransceivers().find((t) => t.sender === sender);
         if (!transceiver?.setCodecPreferences) return;
-
         const score = (c) => {
           const mime = (c.mimeType || "").toLowerCase();
           const fmtp = (c.sdpFmtpLine || "").toLowerCase();
@@ -314,13 +375,11 @@
           if (mime === "video/av1") return 6;
           return 5;
         };
-        const sorted = [...caps.codecs].sort((a, b) => score(a) - score(b));
-        transceiver.setCodecPreferences(sorted);
+        transceiver.setCodecPreferences([...caps.codecs].sort((a, b) => score(a) - score(b)));
       } catch {}
     }
 
     function handleMoveFast(raw) {
-      // Compact wire format: "M,0.5234,0.4123"
       if (typeof raw === "string" && raw.charCodeAt(0) === 77 && raw.charCodeAt(1) === 44) {
         const comma2 = raw.indexOf(",", 2);
         if (comma2 > 2) {
@@ -355,9 +414,8 @@
       }
       if (m.type === "key:down") {
         const v = vk(m.code);
-        if (v) {
-          window.zezhAgent.input(`KD ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
-        } else if (typeof m.key === "string" && m.key.length === 1) {
+        if (v) window.zezhAgent.input(`KD ${v} ${extendedKeys.has(m.code) ? 1 : 0}`);
+        else if (typeof m.key === "string" && m.key.length === 1) {
           window.zezhAgent.input(`UNI ${m.key.charCodeAt(0)}`);
         }
         return;
@@ -370,9 +428,7 @@
       if (m.type === "mouse:wheel") {
         const dy = Math.round(Number(m.dy) || 0);
         const dx = Math.round(Number(m.dx) || 0);
-        if (dy !== 0 || dx !== 0) {
-          window.zezhAgent.input(`W ${dy} ${dx}`);
-        }
+        if (dy !== 0 || dx !== 0) window.zezhAgent.input(`W ${dy} ${dx}`);
         return;
       }
       const { x, y } = toPixel(m.x, m.y);
@@ -422,9 +478,31 @@
       }
     }
 
-    async function startSession(iceServers) {
+    async function doIceRestart(iceServers) {
+      if (!pc || !ws || ws.readyState !== WebSocket.OPEN) return;
+      try {
+        if (Array.isArray(iceServers) && iceServers.length > 0 && pc.setConfiguration) {
+          pc.setConfiguration({ iceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
+        }
+        iceQueue = [];
+        remoteDescSet = false;
+        const offer = await pc.createOffer({ iceRestart: true });
+        await pc.setLocalDescription(offer);
+        ws.send(JSON.stringify({ type: "signal:offer", data: offer }));
+        setStatus("Recovering connection...", "warn");
+      } catch {}
+    }
+
+    function requestIceRestart() {
+      if (!pc || !ws || ws.readyState !== WebSocket.OPEN) return;
+      setStatus("Network blip — refreshing connection...", "warn");
+      ws.send(JSON.stringify({ type: "host:refresh-ice" }));
+    }
+
+    async function startSession(iceServers, viewerUserId, isAuto) {
       cleanupMedia();
       sessionActive = true;
+      activeViewerUserId = viewerUserId || null;
       try { window.zezhAgent.setSessionActive(true); } catch {}
       try {
         screenInfo = await window.zezhAgent.getScreenSource();
@@ -435,9 +513,7 @@
         }
         stream = await captureDesktop(screenInfo.sourceId);
         videoTrack = stream.getVideoTracks()[0];
-        if (videoTrack && "contentHint" in videoTrack) {
-          videoTrack.contentHint = "motion";
-        }
+        if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = "motion";
 
         const servers = Array.isArray(iceServers) && iceServers.length > 0 ? iceServers : cfg.ICE_SERVERS;
         pc = new RTCPeerConnection({
@@ -449,11 +525,9 @@
         videoSender = pc.addTrack(videoTrack, stream);
         preferFastCodecs(videoSender);
 
-        // Unreliable unordered channel for ultra-fast mouse movement (zero head-of-line blocking)
         dcMove = pc.createDataChannel("input-move", { ordered: false, maxRetransmits: 0 });
         dcMove.onmessage = (e) => handleMoveFast(e.data);
 
-        // Reliable ordered channel for clicks, wheel, keyboard, combos, quality control
         dcCtrl = pc.createDataChannel("input-ctrl", { ordered: true });
         dcCtrl.onmessage = (e) => handleMoveFast(e.data);
         dcCtrl.onclose = () => {
@@ -469,10 +543,22 @@
           const s = pc?.connectionState;
           if (!s) return;
           if (s === "connected") {
+            if (iceRestartTimer) {
+              clearTimeout(iceRestartTimer);
+              iceRestartTimer = null;
+            }
             applyQuality(currentPreset);
-            setStatus("Connected — viewer has control", "ok");
-          } else if (s === "failed" || s === "disconnected") {
-            setStatus("Connection: " + s, "err");
+            setStatus(isAuto ? "Reconnected — viewer has control" : "Connected — viewer has control", "ok");
+          } else if (s === "disconnected") {
+            setStatus("Network interrupted — auto-recovering...", "warn");
+            if (!iceRestartTimer) {
+              iceRestartTimer = setTimeout(() => {
+                iceRestartTimer = null;
+                requestIceRestart();
+              }, 3000);
+            }
+          } else if (s === "failed") {
+            requestIceRestart();
           } else {
             setStatus("Connection: " + s);
           }
@@ -482,7 +568,7 @@
         await pc.setLocalDescription(offer);
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "signal:offer", data: offer }));
-          setStatus("Offer sent, connecting...");
+          setStatus(isAuto ? "Auto-reconnecting trusted viewer..." : "Offer sent, connecting...");
         }
       } catch (err) {
         setStatus("Capture error: " + (err?.message || err), "err");
@@ -493,10 +579,23 @@
     function buildHostUrl(base, code) {
       const u = new URL(base);
       u.searchParams.set("role", "host");
-      if (code && /^\d{9}$/.test(code)) {
-        u.searchParams.set("code", code);
-      }
+      if (code && /^\d{9}$/.test(code)) u.searchParams.set("code", code);
       return u.toString();
+    }
+
+    function scheduleReconnect(immediate = false) {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      const delay = immediate
+        ? 0
+        : RECONNECT_DELAYS[Math.min(reconnectAttempt, RECONNECT_DELAYS.length - 1)];
+      reconnectAttempt = Math.min(reconnectAttempt + 1, RECONNECT_DELAYS.length - 1);
+      if (!navigator.onLine) {
+        setStatus("No internet — waiting to reconnect automatically...", "warn");
+      }
+      reconnectTimer = setTimeout(connect, delay);
     }
 
     async function connect() {
@@ -508,13 +607,19 @@
         try { old.close(1000, "Reconnecting"); } catch {}
       }
 
+      if (!navigator.onLine) {
+        setStatus("No internet — waiting to reconnect automatically...", "warn");
+        scheduleReconnect(false);
+        return;
+      }
+
       setStatus("Loading permanent Device ID...");
       let id;
       try {
         id = await ensurePermanentIdentity();
       } catch (err) {
-        setStatus((err?.message || "Connection error") + " — retrying in 3s...", "err");
-        reconnectTimer = setTimeout(connect, 3000);
+        setStatus((err?.message || "Connection error") + " — retrying...", "warn");
+        scheduleReconnect(false);
         return;
       }
 
@@ -529,17 +634,29 @@
       setStatus("Connecting to server...");
       const sock = new WebSocket(targetUrl);
       ws = sock;
+      lastPongAt = Date.now();
 
       sock.onopen = () => {
         if (ws !== sock) return;
+        reconnectAttempt = 0;
+        lastPongAt = Date.now();
         pingTimer = setInterval(() => {
-          if (ws === sock && sock.readyState === WebSocket.OPEN) sock.send("ping");
-        }, 25000);
+          if (ws !== sock) return;
+          if (Date.now() - lastPongAt > 35000) {
+            try { sock.close(); } catch {}
+            cleanupMedia();
+            scheduleReconnect(true);
+            return;
+          }
+          if (sock.readyState === WebSocket.OPEN) sock.send("ping");
+        }, 15000);
         sock.send(JSON.stringify({ type: "host:auth", deviceSecret: id.deviceSecret }));
       };
 
       sock.onmessage = async (e) => {
-        if (ws !== sock || e.data === "pong" || e.data === "ping") return;
+        if (ws !== sock) return;
+        lastPongAt = Date.now();
+        if (e.data === "pong" || e.data === "ping") return;
         let m;
         try {
           m = JSON.parse(e.data);
@@ -550,20 +667,55 @@
           currentCode = m.code;
           $("code").textContent = formatCode(m.code);
           $("idPill").textContent = m.permanent
-            ? "v1.2 • Permanent Device ID • 60fps H.264"
-            : "v1.2 • Temporary ID • 60fps H.264";
+            ? "v1.3 • Permanent ID • Auto-Reconnect • 60fps"
+            : "v1.3 • Temporary ID • Auto-Reconnect • 60fps";
           setStatus("Online — waiting for viewer", "ok");
         } else if (m.type === "host:approval-request") {
+          // Strict one-user-at-a-time guard; auto-approve seamlessly if this exact verified account is trusted
+          const trusted = isTrustedUser(m.viewerUserId);
+          if (trusted) {
+            $("approval").style.display = "none";
+            pendingViewer = {
+              userId: m.viewerUserId,
+              email: m.viewerEmail || "",
+              name: m.viewerName || "",
+            };
+            setStatus("Trusted viewer reconnecting automatically...", "ok");
+            sock.send(JSON.stringify({ type: "host:approve", auto: true, trust: true }));
+            return;
+          }
           if (sessionActive && pc && pc.connectionState === "connected") {
             return;
           }
           if (sessionActive || pc) cleanupMedia();
-          const who = m.viewerEmail ? `${m.viewerName || "Viewer"} (${m.viewerEmail})` : (m.viewerName || "Viewer");
+          pendingViewer = {
+            userId: m.viewerUserId || null,
+            email: m.viewerEmail || "",
+            name: m.viewerName || "",
+          };
+          const who = m.viewerEmail
+            ? `${m.viewerName || "Viewer"} (${m.viewerEmail})`
+            : m.viewerName || "Viewer";
           $("approvalText").textContent = `${who} wants full control. Allow?`;
           $("approval").style.display = "block";
-          setStatus("Approval requested");
+          setStatus("One-time approval requested", "warn");
         } else if (m.type === "host:approved") {
-          await startSession(m.iceServers);
+          if (m.viewerUserId && !m.auto) {
+            trustedViewers = await window.zezhAgent.addTrustedViewer({
+              userId: m.viewerUserId,
+              email: m.viewerEmail || "",
+              name: m.viewerName || "",
+            });
+            updateTrustedUI();
+          }
+          await startSession(m.iceServers, m.viewerUserId, Boolean(m.auto));
+        } else if (m.type === "host:ice-servers") {
+          await doIceRestart(m.iceServers);
+        } else if (m.type === "session:ice-restart") {
+          requestIceRestart();
+        } else if (m.type === "host:trusted-cleared") {
+          updateTrustedUI();
+          setStatus("Trusted viewers cleared — next connect will ask once.");
         } else if (m.type === "signal:answer" && pc) {
           await pc.setRemoteDescription(m.data);
           remoteDescSet = true;
@@ -577,7 +729,7 @@
           }
         } else if (m.type === "session:end") {
           cleanupMedia();
-          setStatus((m.message || "Session ended") + " — waiting for viewer");
+          setStatus((m.message || "Session ended") + " — ready for reconnect");
         } else if (m.type === "error") {
           setStatus("Error: " + m.message, "err");
         }
@@ -585,32 +737,59 @@
 
       sock.onerror = () => {
         if (ws !== sock) return;
-        setStatus("Server error. Check signaling URL.", "err");
+        setStatus("Network error — reconnecting automatically...", "warn");
       };
 
       sock.onclose = () => {
         if (ws !== sock) return;
         stopTimers();
         cleanupMedia();
-        setStatus("Disconnected — retrying in 3s...");
-        reconnectTimer = setTimeout(connect, 3000);
+        setStatus("Disconnected — reconnecting automatically...", "warn");
+        scheduleReconnect(false);
       };
     }
 
-    $("allow").onclick = () => {
+    window.addEventListener("online", () => {
+      reconnectAttempt = 0;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        setStatus("Internet restored — reconnecting now...", "warn");
+        scheduleReconnect(true);
+      } else if (pc && pc.connectionState !== "connected") {
+        requestIceRestart();
+      }
+    });
+
+    window.addEventListener("offline", () => {
+      setStatus("No internet — waiting to reconnect automatically...", "warn");
+    });
+
+    $("allow").onclick = async () => {
       $("approval").style.display = "none";
+      if (pendingViewer?.userId) {
+        trustedViewers = await window.zezhAgent.addTrustedViewer(pendingViewer);
+        updateTrustedUI();
+      }
       if (ws && ws.readyState === WebSocket.OPEN) {
         setStatus("Preparing session...");
-        ws.send(JSON.stringify({ type: "host:approve" }));
+        ws.send(JSON.stringify({ type: "host:approve", trust: true, auto: false }));
       }
     };
 
     $("reject").onclick = () => {
       $("approval").style.display = "none";
+      pendingViewer = null;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: "host:reject" }));
       }
       setStatus("Rejected — waiting for viewer");
+    };
+
+    $("revokeTrust").onclick = async () => {
+      trustedViewers = await window.zezhAgent.revokeTrustedViewers();
+      updateTrustedUI();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "host:revoke-trusted" }));
+      }
     };
 
     $("stop").onclick = () => {
@@ -620,7 +799,7 @@
         }
       } catch {}
       cleanupMedia();
-      setStatus("Stopped — waiting for viewer");
+      setStatus("Stopped — ready for reconnect");
     };
 
     $("copyCode").onclick = async () => {
@@ -635,6 +814,7 @@
     $("reconnect").onclick = () => {
       cfg.SIGNALING_URL = $("serverUrl").value.trim();
       localStorage.setItem("zezh_server", cfg.SIGNALING_URL);
+      reconnectAttempt = 0;
       connect();
     };
 

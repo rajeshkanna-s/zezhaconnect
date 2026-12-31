@@ -61,6 +61,7 @@
     .muted { color: #94a3b8; font-size: 13px; margin: 6px 0 0; }
     .status { font-weight: 700; color: #93c5fd; }
     .status.ok { color: #4ade80; }
+    .status.warn { color: #fbbf24; }
     .status.err { color: #f87171; }
     .stats {
       margin-left: auto;
@@ -101,7 +102,7 @@
     <header>
       <div>
         <h1>ZEZHAconnect</h1>
-        <p class="muted">Ultra-low-latency remote Windows control from Chrome (one viewer per host).</p>
+        <p class="muted">Permanent Device ID &bull; Approve once on Laptop 1, then reconnects automatically even after internet drops.</p>
       </div>
       <div class="row">
         <span id="connBadge" class="badge">Disconnected</span>
@@ -155,7 +156,7 @@
       <button class="secondary chip" data-combo="ControlLeft,KeyA">Ctrl+A</button>
       <button class="secondary chip" data-combo="ControlLeft,ShiftLeft,Escape">Task Mgr</button>
       <button class="secondary chip" id="releaseKeysBtn">Release Keys</button>
-      <button class="secondary chip" id="cursorToggleBtn">Cursor: Auto</button>
+      <button class="secondary chip" id="cursorToggleBtn">Cursor: Remote</button>
     </div>
 
     <div class="stage">
@@ -174,6 +175,12 @@
     let dcCtrl = null;
     let pingTimer = null;
     let statsTimer = null;
+    let reconnectTimer = null;
+    let iceRestartTimer = null;
+    let lastPongAt = 0;
+    let reconnectAttempt = 0;
+    let activeCode = "";
+    let shouldStayConnected = false;
     let prevBytes = 0;
     let prevTs = 0;
     let iceQueue = [];
@@ -182,27 +189,26 @@
     let token = "";
     let userEmail = "";
     let supabaseClient = null;
-    let manualDisconnect = false;
     let isLive = false;
     let hideCursor = true;
+    let refreshedAuthOnce = false;
 
-    // Cached layout rect for zero-thrash mouse mapping
+    const RECONNECT_DELAYS = [1000, 1500, 2000, 3000, 4000, 5000];
+
     let cachedRect = null;
     const heldKeys = new Set();
 
-    // Coalesced pointer move state (flushed on requestAnimationFrame)
     let pendingMove = null;
     let moveRaf = 0;
     let lastSentX = -1;
     let lastSentY = -1;
 
-    // Fractional wheel accumulator for smooth trackpad & wheel scrolling
     let wheelAccY = 0;
     let wheelAccX = 0;
 
     const authEnabled = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 
-    // Pre-fill last used permanent Device ID for one-click reconnect
+    // Pre-fill last used permanent Device ID for one-click connect
     try {
       const savedCode = localStorage.getItem("zezh_last_code");
       if (savedCode && /^\d{9}$/.test(savedCode)) {
@@ -239,11 +245,8 @@
     document.addEventListener("fullscreenchange", async () => {
       refreshRect();
       try {
-        if (document.fullscreenElement) {
-          await navigator.keyboard?.lock?.();
-        } else {
-          navigator.keyboard?.unlock?.();
-        }
+        if (document.fullscreenElement) await navigator.keyboard?.lock?.();
+        else navigator.keyboard?.unlock?.();
       } catch {}
     });
 
@@ -295,6 +298,7 @@
         else $("loginStatus").textContent = "Account created. Check your email to confirm, then log in.";
       };
       $("logoutBtn").onclick = async () => {
+        stopAutoReconnect("Logged out");
         await supabaseClient.auth.signOut();
       };
     }
@@ -308,6 +312,10 @@
         clearInterval(statsTimer);
         statsTimer = null;
       }
+      if (iceRestartTimer) {
+        clearTimeout(iceRestartTimer);
+        iceRestartTimer = null;
+      }
       if (moveRaf) {
         cancelAnimationFrame(moveRaf);
         moveRaf = 0;
@@ -315,11 +323,27 @@
       pendingMove = null;
     }
 
+    function clearReconnectTimer() {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    }
+
     function startPing(sock) {
       if (pingTimer) clearInterval(pingTimer);
+      lastPongAt = Date.now();
       pingTimer = setInterval(() => {
-        if (sock && sock.readyState === WebSocket.OPEN) sock.send("ping");
-      }, 25000);
+        if (ws !== sock) return;
+        if (Date.now() - lastPongAt > 35000) {
+          // Half-open zombie socket after Wi-Fi/hotspot drop -> force reconnect immediately
+          try { sock.close(); } catch {}
+          cleanupAttempt(true, false);
+          if (shouldStayConnected) scheduleReconnect(true);
+          return;
+        }
+        if (sock.readyState === WebSocket.OPEN) sock.send("ping");
+      }, 15000);
     }
 
     function startStats() {
@@ -388,13 +412,10 @@
     }
 
     function sendMovePacket(nx, ny) {
-      const ch = (dcMove && dcMove.readyState === "open") ? dcMove : dcCtrl;
+      const ch = dcMove && dcMove.readyState === "open" ? dcMove : dcCtrl;
       if (!ch || ch.readyState !== "open") return;
-      if (ch === dcMove) {
-        ch.send(`M,${nx.toFixed(4)},${ny.toFixed(4)}`);
-      } else {
-        ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
-      }
+      if (ch === dcMove) ch.send(`M,${nx.toFixed(4)},${ny.toFixed(4)}`);
+      else ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
     }
 
     function sendQuality() {
@@ -406,7 +427,7 @@
       sendCtrl({ type: "keys:release" });
     }
 
-    function cleanupSession(closeSocket = true) {
+    function cleanupAttempt(closeSocket = true, clearVideo = false) {
       isLive = false;
       refreshCursor();
       stopTimers();
@@ -417,7 +438,6 @@
       lastSentY = -1;
       iceQueue = [];
       remoteDescSet = false;
-      try { navigator.keyboard?.unlock?.(); } catch {}
       try { dcMove?.close(); } catch {}
       try { dcCtrl?.close(); } catch {}
       dcMove = null;
@@ -430,12 +450,41 @@
         old.onopen = old.onmessage = old.onerror = old.onclose = null;
         try { old.close(1000, "Client closed"); } catch {}
       }
-      video.srcObject = null;
-      $("stats").classList.add("hidden");
+      if (clearVideo) {
+        try { navigator.keyboard?.unlock?.(); } catch {}
+        video.srcObject = null;
+        $("stats").classList.add("hidden");
+      }
+    }
+
+    function stopAutoReconnect(message = "Disconnected", kind = "") {
+      shouldStayConnected = false;
+      clearReconnectTimer();
+      cleanupAttempt(true, true);
       $("connectBtn").disabled = false;
       $("disconnectBtn").disabled = true;
       $("fullscreenBtn").disabled = true;
       setBadge("Disconnected");
+      setStatus(message, kind);
+    }
+
+    function scheduleReconnect(immediate = false, customDelayMs = null) {
+      if (!shouldStayConnected) return;
+      clearReconnectTimer();
+      const delay =
+        customDelayMs !== null
+          ? customDelayMs
+          : immediate
+            ? 250
+            : RECONNECT_DELAYS[Math.min(reconnectAttempt, RECONNECT_DELAYS.length - 1)];
+      reconnectAttempt = Math.min(reconnectAttempt + 1, RECONNECT_DELAYS.length - 1);
+      if (!navigator.onLine) {
+        setStatus("No internet — waiting to reconnect automatically...", "warn");
+        setBadge("Offline");
+      }
+      reconnectTimer = setTimeout(() => {
+        if (shouldStayConnected) openConnection();
+      }, delay);
     }
 
     async function flushIceQueue() {
@@ -474,6 +523,8 @@
         video.srcObject = e.streams[0];
         video.play().catch(() => {});
         isLive = true;
+        reconnectAttempt = 0;
+        refreshedAuthOnce = false;
         refreshCursor();
         refreshRect();
         $("fullscreenBtn").disabled = false;
@@ -494,7 +545,9 @@
             sendQuality();
           };
           dcCtrl.onclose = () => {
-            if (pc) setStatus("Control channel closed");
+            if (shouldStayConnected && isLive) {
+              setStatus("Control interrupted — recovering...", "warn");
+            }
           };
         }
       };
@@ -507,15 +560,50 @@
 
       pc.onconnectionstatechange = () => {
         const s = pc?.connectionState;
-        if (!s) return;
+        if (!s || !shouldStayConnected) return;
         if (s === "connected") {
+          if (iceRestartTimer) {
+            clearTimeout(iceRestartTimer);
+            iceRestartTimer = null;
+          }
+          reconnectAttempt = 0;
+          isLive = true;
+          refreshCursor();
           setStatus("Connected — live screen", "ok");
-          setBadge("Live");
-        } else if (s === "failed" || s === "disconnected") {
-          setStatus("Connection " + s + " — check network or retry", "err");
-          setBadge(s);
-        } else {
-          setStatus("Connection: " + s);
+          setBadge("Live + Control");
+        } else if (s === "disconnected") {
+          setStatus("Connection blip — auto-recovering...", "warn");
+          setBadge("Recovering");
+          if (!iceRestartTimer) {
+            iceRestartTimer = setTimeout(() => {
+              iceRestartTimer = null;
+              if (!shouldStayConnected) return;
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: "session:ice-restart" }));
+              } else {
+                cleanupAttempt(true, false);
+                scheduleReconnect(true);
+              }
+            }, 3000);
+          }
+        } else if (s === "failed") {
+          setStatus("Connection lost — reconnecting automatically...", "warn");
+          setBadge("Reconnecting");
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "session:ice-restart" }));
+            if (!iceRestartTimer) {
+              iceRestartTimer = setTimeout(() => {
+                iceRestartTimer = null;
+                if (shouldStayConnected && pc?.connectionState !== "connected") {
+                  cleanupAttempt(true, false);
+                  scheduleReconnect(true);
+                }
+              }, 5000);
+            }
+          } else {
+            cleanupAttempt(true, false);
+            scheduleReconnect(true);
+          }
         }
       };
     }
@@ -527,40 +615,76 @@
       return u.toString();
     }
 
-    async function doConnect() {
-      const code = $("code").value.replace(/\D/g, "");
-      if (code.length !== 9) {
-        setStatus("Enter a valid 9-digit host code.", "err");
+    async function getFreshToken(forceRefresh = false) {
+      if (!authEnabled || !supabaseClient) return "";
+      if (forceRefresh) {
+        const { data } = await supabaseClient.auth.refreshSession();
+        if (data?.session?.access_token) {
+          updateAuthUI(data.session);
+          return data.session.access_token;
+        }
+        return "";
+      }
+      const { data } = await supabaseClient.auth.getSession();
+      if (data?.session?.access_token) {
+        updateAuthUI(data.session);
+        return data.session.access_token;
+      }
+      const refreshed = await supabaseClient.auth.refreshSession();
+      if (refreshed?.data?.session?.access_token) {
+        updateAuthUI(refreshed.data.session);
+        return refreshed.data.session.access_token;
+      }
+      return "";
+    }
+
+    async function openConnection() {
+      if (!shouldStayConnected) return;
+      clearReconnectTimer();
+
+      if (!navigator.onLine) {
+        setStatus("No internet — waiting to reconnect automatically...", "warn");
+        setBadge("Offline");
+        scheduleReconnect(false);
         return;
       }
 
-      try { localStorage.setItem("zezh_last_code", code); } catch {}
-
       if (authEnabled && supabaseClient) {
-        const { data } = await supabaseClient.auth.getSession();
-        token = data.session?.access_token || "";
+        try {
+          token = await getFreshToken(false);
+        } catch {
+          scheduleReconnect(false);
+          return;
+        }
         if (!token) {
-          setStatus("Please log in first.", "err");
+          stopAutoReconnect("Please log in first.", "err");
           return;
         }
       }
 
-      cleanupSession(true);
-      manualDisconnect = false;
+      cleanupAttempt(true, false);
       $("connectBtn").disabled = true;
       $("disconnectBtn").disabled = false;
-      setStatus("Connecting to signaling server...");
-      setBadge("Connecting");
+      setStatus(reconnectAttempt > 0 ? "Reconnecting automatically..." : "Connecting to signaling server...", reconnectAttempt > 0 ? "warn" : "");
+      setBadge(reconnectAttempt > 0 ? "Reconnecting" : "Connecting");
 
-      const sock = new WebSocket(buildSignalingUrl(code));
+      let sock;
+      try {
+        sock = new WebSocket(buildSignalingUrl(activeCode));
+      } catch {
+        scheduleReconnect(false);
+        return;
+      }
       ws = sock;
+      lastPongAt = Date.now();
 
       sock.onopen = () => {
+        if (ws !== sock) return;
         startPing(sock);
         sock.send(
           JSON.stringify({
             type: "viewer:join",
-            code,
+            code: activeCode,
             token,
             viewerName: $("name").value.trim() || userEmail || "Viewer",
           })
@@ -568,6 +692,8 @@
       };
 
       sock.onmessage = async (e) => {
+        if (ws !== sock) return;
+        lastPongAt = Date.now();
         if (e.data === "pong" || e.data === "ping") return;
         let m;
         try {
@@ -576,14 +702,27 @@
           return;
         }
         if (m.type === "viewer:waiting") {
-          setStatus(m.message || "Waiting for host approval...");
-          setBadge("Waiting Approval");
+          setStatus(m.message || "Waiting for host approval...", m.trusted ? "ok" : "warn");
+          setBadge(m.trusted ? "Auto-Approving" : "Waiting Approval");
         } else if (m.type === "viewer:approved") {
-          setStatus("Approved — starting WebRTC stream...");
+          setStatus("Approved — starting WebRTC stream...", "ok");
           setBadge("Negotiating");
           setupPeer(m.iceServers);
+        } else if (m.type === "viewer:ice-servers") {
+          if (pc && Array.isArray(m.iceServers) && m.iceServers.length > 0 && pc.setConfiguration) {
+            try {
+              pc.setConfiguration({
+                iceServers: m.iceServers,
+                bundlePolicy: "max-bundle",
+                rtcpMuxPolicy: "require",
+              });
+            } catch {}
+          }
+          lastIceServers = m.iceServers || lastIceServers;
         } else if (m.type === "signal:offer") {
           if (!pc) setupPeer(lastIceServers);
+          iceQueue = [];
+          remoteDescSet = false;
           await pc.setRemoteDescription(m.data);
           remoteDescSet = true;
           await flushIceQueue();
@@ -599,28 +738,84 @@
             iceQueue.push(m.data);
           }
         } else if (m.type === "error") {
-          setStatus("Error: " + m.message, "err");
-          cleanupSession(true);
+          if (m.code === "AUTH_FAILED" && authEnabled && !refreshedAuthOnce) {
+            refreshedAuthOnce = true;
+            const refreshed = await getFreshToken(true);
+            if (refreshed) {
+              cleanupAttempt(true, false);
+              scheduleReconnect(true);
+              return;
+            }
+          }
+          if (m.retryable === false) {
+            stopAutoReconnect("Error: " + m.message, "err");
+          } else {
+            setStatus((m.message || "Connection error") + " (retrying...)", "warn");
+            setBadge("Waiting Host");
+            cleanupAttempt(true, false);
+            scheduleReconnect(false, m.message?.includes("Too many") ? 15000 : null);
+          }
         } else if (m.type === "session:end") {
-          setStatus(m.message || "Session ended");
-          cleanupSession(true);
+          if (m.manual === true) {
+            stopAutoReconnect(m.message || "Session ended");
+          } else {
+            setStatus((m.message || "Connection lost") + " — auto-reconnecting...", "warn");
+            setBadge("Reconnecting");
+            cleanupAttempt(true, false);
+            scheduleReconnect(false);
+          }
         }
       };
 
       sock.onerror = () => {
-        setStatus("Server connection error. Check signaling server status.", "err");
-        setBadge("Error");
+        if (ws !== sock) return;
+        setStatus("Network error — retrying automatically...", "warn");
       };
 
       sock.onclose = () => {
         if (ws !== sock) return;
+        ws = null;
         stopTimers();
-        if (!manualDisconnect && !pc) {
-          cleanupSession(false);
-          ws = null;
+        if (shouldStayConnected) {
+          cleanupAttempt(false, false);
+          setStatus("Connection lost — auto-reconnecting...", "warn");
+          setBadge("Reconnecting");
+          scheduleReconnect(false);
         }
       };
     }
+
+    async function doConnect() {
+      const code = $("code").value.replace(/\D/g, "");
+      if (code.length !== 9) {
+        setStatus("Enter a valid 9-digit host code.", "err");
+        return;
+      }
+      try { localStorage.setItem("zezh_last_code", code); } catch {}
+      activeCode = code;
+      shouldStayConnected = true;
+      reconnectAttempt = 0;
+      refreshedAuthOnce = false;
+      await openConnection();
+    }
+
+    window.addEventListener("online", () => {
+      if (!shouldStayConnected) return;
+      reconnectAttempt = 0;
+      setStatus("Internet restored — reconnecting now...", "warn");
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        scheduleReconnect(true);
+      } else if (pc && pc.connectionState !== "connected") {
+        ws.send(JSON.stringify({ type: "session:ice-restart" }));
+      }
+    });
+
+    window.addEventListener("offline", () => {
+      if (shouldStayConnected) {
+        setStatus("No internet — waiting to reconnect automatically...", "warn");
+        setBadge("Offline");
+      }
+    });
 
     $("connectBtn").onclick = doConnect;
     $("code").addEventListener("keydown", (e) => {
@@ -628,15 +823,13 @@
     });
 
     $("disconnectBtn").onclick = () => {
-      manualDisconnect = true;
       releaseAllKeys();
       try {
         if (ws && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: "session:end" }));
         }
       } catch {}
-      cleanupSession(true);
-      setStatus("Disconnected");
+      stopAutoReconnect("Disconnected");
     };
 
     $("fullscreenBtn").onclick = () => {
@@ -648,8 +841,7 @@
     $("shortcutBar").addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-combo]");
       if (!btn) return;
-      const keys = btn.dataset.combo.split(",");
-      sendCtrl({ type: "key:combo", keys });
+      sendCtrl({ type: "key:combo", keys: btn.dataset.combo.split(",") });
       video.focus();
     });
 
@@ -673,10 +865,15 @@
       const h = vh * scale;
       const x = (e.clientX - r.left - (r.width - w) / 2) / w;
       const y = (e.clientY - r.top - (r.height - h) / 2) / h;
-      return {
-        x: Math.max(0, Math.min(1, x)),
-        y: Math.max(0, Math.min(1, y)),
-      };
+      return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+    }
+
+    function cancelPendingMove() {
+      if (moveRaf) {
+        cancelAnimationFrame(moveRaf);
+        moveRaf = 0;
+      }
+      pendingMove = null;
     }
 
     function queueMove(p) {
@@ -699,14 +896,6 @@
       if (!isLive) return;
       queueMove(pos(e));
     });
-
-    function cancelPendingMove() {
-      if (moveRaf) {
-        cancelAnimationFrame(moveRaf);
-        moveRaf = 0;
-      }
-      pendingMove = null;
-    }
 
     video.addEventListener("pointerdown", (e) => {
       if (!isLive) return;
@@ -743,16 +932,11 @@
         const factor = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 120 : 1;
         wheelAccY += e.deltaY * factor;
         wheelAccX += e.deltaX * factor;
-
-        // Convert pixels -> Windows WHEEL_DELTA (120 per ~100px notch); keep fractional remainder
         const dy = Math.trunc((-wheelAccY * 120) / 100);
         const dx = Math.trunc((wheelAccX * 120) / 100);
         if (dy !== 0) wheelAccY += (dy * 100) / 120;
         if (dx !== 0) wheelAccX -= (dx * 100) / 120;
-
-        if (dy !== 0 || dx !== 0) {
-          sendCtrl({ type: "mouse:wheel", dy, dx });
-        }
+        if (dy !== 0 || dx !== 0) sendCtrl({ type: "mouse:wheel", dy, dx });
       },
       { passive: false }
     );

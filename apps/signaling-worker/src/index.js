@@ -75,12 +75,12 @@ function safeClose(ws, code = 1000, reason = "Closed") {
 
 async function verifySupabaseToken(env, token) {
   if (env.REQUIRE_AUTH !== "true") {
-    return { ok: true, email: null };
+    return { ok: true, id: null, email: null };
   }
   const baseUrl = (env.SUPABASE_URL || "").replace(/\/$/, "");
   const apiKey = env.SUPABASE_ANON_KEY || "";
   if (!baseUrl || !apiKey || !token || typeof token !== "string") {
-    return { ok: false, email: null };
+    return { ok: false, id: null, email: null };
   }
   try {
     const res = await fetch(`${baseUrl}/auth/v1/user`, {
@@ -90,12 +90,12 @@ async function verifySupabaseToken(env, token) {
         Authorization: `Bearer ${token}`,
       },
     });
-    if (!res.ok) return { ok: false, email: null };
+    if (!res.ok) return { ok: false, id: null, email: null };
     const user = await res.json();
-    return { ok: true, email: user?.email || null };
+    return { ok: true, id: user?.id || null, email: user?.email || null };
   } catch (err) {
     console.log(JSON.stringify({ event: "auth_verify_error", error: String(err) }));
-    return { ok: false, email: null };
+    return { ok: false, id: null, email: null };
   }
 }
 
@@ -165,6 +165,24 @@ export class SignalRoom extends DurableObject {
     );
   }
 
+  async getTrustedUserIds() {
+    const list = await this.ctx.storage.get("trustedUserIds");
+    return Array.isArray(list) ? list : [];
+  }
+
+  async addTrustedUserId(userId) {
+    if (!userId) return;
+    const list = await this.getTrustedUserIds();
+    if (!list.includes(userId)) {
+      list.push(userId);
+      await this.ctx.storage.put("trustedUserIds", list.slice(-20));
+    }
+  }
+
+  async clearTrustedUserIds() {
+    await this.ctx.storage.delete("trustedUserIds");
+  }
+
   async isRateLimited() {
     const state = (await this.ctx.storage.get("joinRate")) || {
       count: 0,
@@ -207,7 +225,6 @@ export class SignalRoom extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
 
-    // Internal claim endpoint for permanent lifetime device codes
     if (url.pathname === "/internal/claim" && request.method === "POST") {
       const code = request.headers.get("x-zezh-code") || "";
       let body;
@@ -227,7 +244,6 @@ export class SignalRoom extends DurableObject {
         }
         return jsonResponse({ error: "code_owned" }, 409);
       }
-      // Do not steal a room currently occupied by an ephemeral v1.1 host
       if (this.getHost()) {
         return jsonResponse({ error: "code_in_use" }, 409);
       }
@@ -245,7 +261,6 @@ export class SignalRoom extends DurableObject {
     const authRequired = this.env.REQUIRE_AUTH === "true";
     const turnConfigured = Boolean(this.env.TURN_KEY_ID && this.env.TURN_KEY_API_TOKEN);
 
-    // Permanent device connection (must prove ownership via host:auth before activating)
     if (role === "host-claim") {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
@@ -262,7 +277,6 @@ export class SignalRoom extends DurableObject {
       return new Response(null, { status: 101, webSocket: client });
     }
 
-    // Legacy ephemeral host connection (v1.1 backward compatibility)
     if (role === "host") {
       const existingHash = await this.ctx.storage.get("ownerHash");
       if (existingHash || this.getHost()) {
@@ -306,7 +320,11 @@ export class SignalRoom extends DurableObject {
           joined: false,
           approved: false,
         });
-        safeSend(server, { type: "error", message: "Code not found or host offline" });
+        safeSend(server, {
+          type: "error",
+          retryable: true,
+          message: "Host offline — waiting to reconnect",
+        });
         safeClose(server, 1000, "Host offline");
       }
       return new Response(null, { status: 101, webSocket: client });
@@ -326,7 +344,6 @@ export class SignalRoom extends DurableObject {
     const att = ws.deserializeAttachment();
     if (!att) return;
 
-    // Authenticate permanent host socket before allowing any host actions
     if (att.role === "host" && att.authed !== true) {
       if (m.type !== "host:auth" || !isValidSecret(m.deviceSecret)) {
         safeSend(ws, { type: "error", message: "Host authentication required" });
@@ -345,7 +362,6 @@ export class SignalRoom extends DurableObject {
         await this.ctx.storage.put("ownerHash", incomingHash);
       }
 
-      // Cleanly replace any stale previous host socket for this same verified device
       const prevHost = this.getHost(ws);
       if (prevHost) {
         const pAtt = prevHost.deserializeAttachment() || {};
@@ -359,7 +375,13 @@ export class SignalRoom extends DurableObject {
         authed: true,
         permanent: true,
       });
-      safeSend(ws, { type: "host:registered", code: att.code, permanent: true });
+      const trustedUserIds = await this.getTrustedUserIds();
+      safeSend(ws, {
+        type: "host:registered",
+        code: att.code,
+        permanent: true,
+        trustedCount: trustedUserIds.length,
+      });
       console.log(JSON.stringify({ event: "host_registered", code: att.code, permanent: true }));
       return;
     }
@@ -368,7 +390,27 @@ export class SignalRoom extends DurableObject {
 
     if (att.role === "host") {
       if (m.type === "host:register") {
-        safeSend(ws, { type: "host:registered", code: att.code, permanent: Boolean(att.permanent) });
+        const trustedUserIds = await this.getTrustedUserIds();
+        safeSend(ws, {
+          type: "host:registered",
+          code: att.code,
+          permanent: Boolean(att.permanent),
+          trustedCount: trustedUserIds.length,
+        });
+        return;
+      }
+      if (m.type === "host:revoke-trusted") {
+        await this.clearTrustedUserIds();
+        console.log(JSON.stringify({ event: "trusted_cleared", code: att.code }));
+        safeSend(ws, { type: "host:trusted-cleared" });
+        return;
+      }
+      if (m.type === "host:refresh-ice") {
+        const viewer = this.getActiveViewer();
+        if (!viewer || viewer.deserializeAttachment()?.approved !== true) return;
+        const iceServers = await fetchIceServers(this.env, att.code);
+        safeSend(ws, { type: "host:ice-servers", iceServers });
+        safeSend(viewer, { type: "viewer:ice-servers", iceServers });
         return;
       }
       if (m.type === "host:approve") {
@@ -381,22 +423,42 @@ export class SignalRoom extends DurableObject {
         const latestViewer = this.getActiveViewer();
         const latestHost = this.getHost();
         if (!latestViewer || !latestHost) {
-          safeSend(ws, { type: "session:end", message: "Viewer disconnected" });
+          safeSend(ws, { type: "session:end", manual: false, message: "Viewer disconnected" });
           return;
         }
         const vAtt = latestViewer.deserializeAttachment() || {};
         latestViewer.serializeAttachment({ ...vAtt, approved: true });
+        if (m.trust !== false && vAtt.userId) {
+          await this.addTrustedUserId(vAtt.userId);
+        }
         await this.resetJoinFailures();
-        console.log(JSON.stringify({ event: "session_approved", code: att.code }));
+        console.log(
+          JSON.stringify({
+            event: "session_approved",
+            code: att.code,
+            auto: Boolean(m.auto),
+          })
+        );
         safeSend(latestViewer, { type: "viewer:approved", iceServers });
-        safeSend(latestHost, { type: "host:approved", iceServers });
+        safeSend(latestHost, {
+          type: "host:approved",
+          iceServers,
+          viewerUserId: vAtt.userId || null,
+          viewerEmail: vAtt.userEmail || null,
+          viewerName: vAtt.viewerName || "Viewer",
+          auto: Boolean(m.auto),
+        });
         return;
       }
       if (m.type === "host:reject") {
         const viewer = this.getActiveViewer();
         if (viewer) {
           console.log(JSON.stringify({ event: "session_rejected", code: att.code }));
-          this.closeViewer(viewer, { type: "error", message: "Host rejected connection" }, "Rejected");
+          this.closeViewer(
+            viewer,
+            { type: "error", retryable: false, message: "Host rejected connection" },
+            "Rejected"
+          );
         }
         return;
       }
@@ -411,7 +473,11 @@ export class SignalRoom extends DurableObject {
         const viewer = this.getActiveViewer();
         if (viewer) {
           console.log(JSON.stringify({ event: "session_ended_by_host", code: att.code }));
-          this.closeViewer(viewer, { type: "session:end", message: "Host ended the session" }, "Session ended");
+          this.closeViewer(
+            viewer,
+            { type: "session:end", manual: true, message: "Host ended the session" },
+            "Session ended"
+          );
         }
         return;
       }
@@ -421,39 +487,104 @@ export class SignalRoom extends DurableObject {
     if (att.role === "viewer") {
       if (m.type === "viewer:join") {
         if (await this.isRateLimited()) {
-          this.closeViewer(ws, { type: "error", message: "Too many failed attempts. Wait 2 minutes." }, "Rate limited");
+          this.closeViewer(
+            ws,
+            {
+              type: "error",
+              retryable: true,
+              message: "Too many failed attempts. Retrying shortly...",
+            },
+            "Rate limited"
+          );
           return;
         }
         const auth = await verifySupabaseToken(this.env, m.token);
         if (!auth.ok) {
           await this.recordJoinFailure();
-          this.closeViewer(ws, { type: "error", message: "Login required or invalid session token" }, "Unauthorized");
+          this.closeViewer(
+            ws,
+            {
+              type: "error",
+              code: "AUTH_FAILED",
+              retryable: false,
+              message: "Login required or invalid session token",
+            },
+            "Unauthorized"
+          );
           return;
         }
         const host = this.getHost();
         if (!host) {
-          this.closeViewer(ws, { type: "error", message: "Code not found or host offline" }, "Host offline");
+          this.closeViewer(
+            ws,
+            {
+              type: "error",
+              retryable: true,
+              message: "Host offline — waiting to reconnect",
+            },
+            "Host offline"
+          );
           return;
         }
-        if (this.getActiveViewer(ws)) {
-          this.closeViewer(ws, { type: "error", message: "Host already in a session" }, "Host busy");
-          return;
+        const existingViewer = this.getActiveViewer(ws);
+        if (existingViewer) {
+          const exAtt = existingViewer.deserializeAttachment() || {};
+          // Allow the SAME verified authenticated user to seamlessly take over their own stale socket after a network drop
+          if (auth.id && exAtt.userId && exAtt.userId === auth.id) {
+            console.log(JSON.stringify({ event: "viewer_takeover", code: att.code }));
+            this.closeViewer(
+              existingViewer,
+              { type: "session:end", manual: false, message: "Replaced by reconnect" },
+              "Replaced by reconnect"
+            );
+          } else {
+            this.closeViewer(
+              ws,
+              {
+                type: "error",
+                retryable: false,
+                message: "Host already in a session (one user at a time)",
+              },
+              "Host busy"
+            );
+            return;
+          }
         }
         const displayName = String(m.viewerName || auth.email || "Viewer").slice(0, 60);
+        const trustedIds = await this.getTrustedUserIds();
+        const isTrusted = Boolean(auth.id && trustedIds.includes(auth.id));
+
         ws.serializeAttachment({
           ...att,
           joined: true,
           approved: false,
           viewerName: displayName,
+          userId: auth.id || null,
           userEmail: auth.email || null,
         });
-        console.log(JSON.stringify({ event: "viewer_waiting", code: att.code }));
-        safeSend(ws, { type: "viewer:waiting", message: "Waiting for host approval" });
+        console.log(
+          JSON.stringify({ event: "viewer_waiting", code: att.code, trusted: isTrusted })
+        );
+        safeSend(ws, {
+          type: "viewer:waiting",
+          trusted: isTrusted,
+          message: isTrusted
+            ? "Trusted device — reconnecting automatically..."
+            : "Waiting for one-time host approval...",
+        });
         safeSend(host, {
           type: "host:approval-request",
           viewerName: displayName,
+          viewerUserId: auth.id || null,
           viewerEmail: auth.email || null,
+          serverTrusted: isTrusted,
         });
+        return;
+      }
+      if (m.type === "session:ice-restart") {
+        if (att.approved !== true) return;
+        const host = this.getHost();
+        if (host) safeSend(host, { type: "session:ice-restart" });
         return;
       }
       if (["signal:offer", "signal:answer", "signal:ice"].includes(m.type)) {
@@ -465,7 +596,11 @@ export class SignalRoom extends DurableObject {
       if (m.type === "session:end") {
         const host = this.getHost();
         if (host && att.joined === true) {
-          safeSend(host, { type: "session:end", message: "Viewer ended the session" });
+          safeSend(host, {
+            type: "session:end",
+            manual: true,
+            message: "Viewer ended the session",
+          });
         }
         console.log(JSON.stringify({ event: "session_ended_by_viewer", code: att.code }));
         this.closeViewer(ws, null, "Session ended");
@@ -487,19 +622,31 @@ export class SignalRoom extends DurableObject {
     if (!att || att.active === false) return;
     ws.serializeAttachment({ ...att, active: false, authed: false, joined: false, approved: false });
     if (att.role === "host" && att.authed === true) {
-      // Only tear down viewer if no newer socket replaced this host
       if (!this.getHost()) {
         const viewer = this.getActiveViewer();
         if (viewer) {
-          this.closeViewer(viewer, { type: "session:end", message: "Host disconnected" }, "Host disconnected");
+          this.closeViewer(
+            viewer,
+            { type: "session:end", manual: false, message: "Host disconnected" },
+            "Host disconnected"
+          );
         }
       }
       console.log(JSON.stringify({ event: "host_disconnected", code: att.code }));
       return;
     }
     if (att.role === "viewer" && att.joined === true) {
-      const host = this.getHost();
-      if (host) safeSend(host, { type: "session:end", message: "Viewer disconnected" });
+      // Only notify host if no newer socket from same user took over
+      if (!this.getActiveViewer()) {
+        const host = this.getHost();
+        if (host) {
+          safeSend(host, {
+            type: "session:end",
+            manual: false,
+            message: "Viewer disconnected",
+          });
+        }
+      }
       console.log(JSON.stringify({ event: "viewer_disconnected", code: att.code }));
     }
   }
@@ -519,10 +666,11 @@ export default {
         authRequired: env.REQUIRE_AUTH === "true",
         turnConfigured: Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN),
         permanentIds: true,
+        oneTimeTrust: true,
+        autoReconnect: true,
       });
     }
 
-    // Claim or verify a permanent lifetime 9-digit Device ID
     if (url.pathname === "/api/device/register" && request.method === "POST") {
       let body;
       try {
@@ -584,7 +732,6 @@ export default {
           return stub.fetch(new Request(request.url, { headers }));
         }
 
-        // Legacy v1.1 ephemeral host code fallback
         for (let attempt = 0; attempt < 8; attempt++) {
           const code = generateCode();
           const stub = env.SIGNAL_ROOM.getByName(code);

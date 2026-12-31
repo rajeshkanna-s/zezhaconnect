@@ -27,9 +27,13 @@ function loadDeviceIdentity() {
     data = {
       deviceCode: "",
       deviceSecret: crypto.randomBytes(32).toString("hex"),
+      trustedViewers: [],
       createdAt: new Date().toISOString(),
     };
     saveDeviceIdentity(data);
+  }
+  if (!Array.isArray(data.trustedViewers)) {
+    data.trustedViewers = [];
   }
   return data;
 }
@@ -240,4 +244,31 @@ ipcMain.handle("save-device-code", async (_e, code) => {
   data.deviceCode = clean;
   saveDeviceIdentity(data);
   return data;
+});
+
+ipcMain.handle("get-trusted-viewers", async () => {
+  return loadDeviceIdentity().trustedViewers || [];
+});
+
+ipcMain.handle("add-trusted-viewer", async (_e, entry) => {
+  const userId = String(entry?.userId || "").trim();
+  if (!userId) return loadDeviceIdentity().trustedViewers || [];
+  const data = loadDeviceIdentity();
+  const list = data.trustedViewers.filter((v) => v.userId !== userId);
+  list.push({
+    userId,
+    email: String(entry?.email || ""),
+    name: String(entry?.name || ""),
+    approvedAt: new Date().toISOString(),
+  });
+  data.trustedViewers = list.slice(-20);
+  saveDeviceIdentity(data);
+  return data.trustedViewers;
+});
+
+ipcMain.handle("revoke-trusted-viewers", async () => {
+  const data = loadDeviceIdentity();
+  data.trustedViewers = [];
+  saveDeviceIdentity(data);
+  return [];
 });
