@@ -15,6 +15,7 @@
       color: #e2e8f0;
       min-height: 100vh;
     }
+    body.in-fullview { overflow: hidden; }
     .wrap { max-width: 1360px; margin: auto; padding: 14px 18px; }
     header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
     h1 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
@@ -57,6 +58,16 @@
     button.danger { background: #b91c1c; border-color: #dc2626; }
     button.danger:hover:not(:disabled) { background: #991b1b; }
     button.chip { padding: 6px 10px; font-size: 12px; border-radius: 8px; font-weight: 600; }
+    label.check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: #cbd5e1;
+      cursor: pointer;
+      user-select: none;
+    }
+    label.check input { padding: 0; width: 15px; height: 15px; accent-color: #3b82f6; }
     .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .muted { color: #94a3b8; font-size: 13px; margin: 6px 0 0; }
     .status { font-weight: 700; color: #93c5fd; }
@@ -74,12 +85,48 @@
       padding: 4px 10px;
     }
     .toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 10px; }
+
+    /* Remote desktop stage */
     .stage {
       position: relative;
       background: #000;
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid #26344f;
+      width: 100%;
+    }
+    .stage-empty {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      color: #64748b;
+      font-size: 14px;
+      text-align: center;
+      padding: 20px;
+    }
+    .stage.is-live .stage-empty { display: none; }
+
+    /* Full View (fills browser viewport or monitor fullscreen) */
+    .stage.fullview,
+    .stage:fullscreen {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      max-width: none;
+      max-height: none;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      z-index: 9999;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
     video {
       width: 100%;
@@ -92,8 +139,88 @@
       touch-action: none;
       user-select: none;
     }
+    .stage.fullview video,
+    .stage:fullscreen video {
+      width: 100vw;
+      height: 100vh;
+      aspect-ratio: auto;
+      object-fit: contain;
+    }
+    .stage.fit-fill video { object-fit: fill !important; }
     video.hide-cursor { cursor: none; }
     video:focus { box-shadow: inset 0 0 0 2px #3b82f6; }
+    .stage.fullview video:focus,
+    .stage:fullscreen video:focus { box-shadow: none; }
+
+    /* Floating auto-hide HUD shown in Full View / Fullscreen */
+    .hud-zone {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 54px;
+      z-index: 10001;
+      pointer-events: none;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .stage.fullview .hud-zone,
+    .stage:fullscreen .hud-zone { display: flex; }
+    .hud-trigger {
+      position: fixed;
+      top: 0;
+      left: 20%;
+      right: 20%;
+      height: 14px;
+      z-index: 10000;
+      pointer-events: auto;
+    }
+    .hud {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 12px;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+      pointer-events: auto;
+      transform: translateY(-130%);
+      opacity: 0;
+      transition: transform 0.18s ease, opacity 0.18s ease;
+      max-width: calc(100vw - 24px);
+      overflow-x: auto;
+    }
+    .hud.visible {
+      transform: translateY(0);
+      opacity: 1;
+    }
+    .hud .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #64748b;
+      flex: 0 0 auto;
+    }
+    .hud .dot.live { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
+    .hud .dot.warn { background: #fbbf24; }
+    .hud-stats {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      color: #cbd5e1;
+      white-space: nowrap;
+      padding: 0 4px;
+    }
+    .hud select, .hud button {
+      padding: 5px 8px;
+      font-size: 12px;
+      border-radius: 8px;
+      white-space: nowrap;
+    }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -127,21 +254,26 @@
     <div class="card">
       <div class="row">
         <input id="code" inputmode="numeric" placeholder="9-digit host code" maxlength="11" style="width:180px;letter-spacing:1px;font-weight:700">
-        <input id="name" placeholder="Your name" maxlength="40" style="width:220px">
+        <input id="name" placeholder="Your name" maxlength="40" style="width:200px">
         <button id="connectBtn">Connect</button>
         <button id="disconnectBtn" class="danger" disabled>Disconnect</button>
-        <button id="fullscreenBtn" class="secondary" disabled>Fullscreen</button>
+        <button id="fullViewBtn" class="secondary" title="Fill entire browser window">Full View</button>
+        <button id="fullscreenBtn" class="secondary" title="Fill entire monitor + forward Alt+Tab/Win/Esc">Fullscreen</button>
         <select id="quality" title="Stream quality">
           <option value="balanced" selected>Balanced (1080p / 60fps)</option>
           <option value="fast">Fast (Low latency / 60fps)</option>
           <option value="clear">Clear (Sharp text / 10 Mbps)</option>
         </select>
+        <label class="check" title="Automatically expand to Full View when connected">
+          <input type="checkbox" id="autoFullView">
+          Auto Full View
+        </label>
       </div>
       <div class="row" style="margin-top:10px">
         <span>Status: <span id="status" class="status">Idle</span></span>
         <span id="stats" class="stats hidden">-- fps &bull; -- ms</span>
       </div>
-      <p class="muted">Click inside the screen to type. Use <b>Fullscreen</b> to forward <b>Alt+Tab / Win / Ctrl+W / Esc</b> directly to the remote PC (hold Esc 2s to exit).</p>
+      <p class="muted">Click inside the screen to type. Use <b>Fullscreen</b> to fill your entire monitor and forward <b>Alt+Tab / Win / Ctrl+W / Esc</b> to Laptop 1 (move mouse to the very top edge for controls; hold Esc 2s to exit).</p>
     </div>
 
     <div class="toolbar" id="shortcutBar">
@@ -156,10 +288,39 @@
       <button class="secondary chip" data-combo="ControlLeft,KeyA">Ctrl+A</button>
       <button class="secondary chip" data-combo="ControlLeft,ShiftLeft,Escape">Task Mgr</button>
       <button class="secondary chip" id="releaseKeysBtn">Release Keys</button>
+      <button class="secondary chip" id="fitToggleBtn">Fit: Contain</button>
       <button class="secondary chip" id="cursorToggleBtn">Cursor: Remote</button>
     </div>
 
-    <div class="stage">
+    <div class="stage" id="stage">
+      <div class="hud-trigger" id="hudTrigger"></div>
+      <div class="hud-zone">
+        <div class="hud" id="hud">
+          <span class="dot" id="hudDot"></span>
+          <span class="hud-stats" id="hudStats">Idle</span>
+          <button class="secondary" data-combo="MetaLeft">Win</button>
+          <button class="secondary" data-combo="AltLeft,Tab">Alt+Tab</button>
+          <button class="secondary" data-combo="MetaLeft,KeyD">Win+D</button>
+          <button class="secondary" data-combo="ControlLeft,ShiftLeft,Escape">Task Mgr</button>
+          <select id="hudQuality" title="Stream quality">
+            <option value="balanced">Balanced</option>
+            <option value="fast">Fast</option>
+            <option value="clear">Clear</option>
+          </select>
+          <button class="secondary" id="hudFitBtn">Fit</button>
+          <button class="secondary" id="hudCursorBtn">Cursor</button>
+          <button class="secondary" id="hudPinBtn">Pin</button>
+          <button class="secondary" id="hudMonitorFsBtn">Monitor FS</button>
+          <button class="secondary" id="hudExitBtn">Exit Full View</button>
+          <button class="danger" id="hudDisconnectBtn">Disconnect</button>
+        </div>
+      </div>
+
+      <div class="stage-empty" id="stageEmpty">
+        <div style="font-size:16px;font-weight:700;color:#94a3b8;margin-bottom:6px">No remote screen connected yet</div>
+        <div>Enter Laptop 1's permanent 9-digit Device ID and click <b>Connect</b>.</div>
+      </div>
+
       <video id="remote" autoplay playsinline muted tabindex="0"></video>
     </div>
   </div>
@@ -167,7 +328,9 @@
   <script>
     const cfg = window.ZEZHA_CONFIG;
     const $ = (id) => document.getElementById(id);
+    const stage = $("stage");
     const video = $("remote");
+    const hud = $("hud");
 
     let ws = null;
     let pc = null;
@@ -177,6 +340,7 @@
     let statsTimer = null;
     let reconnectTimer = null;
     let iceRestartTimer = null;
+    let hudHideTimer = null;
     let lastPongAt = 0;
     let reconnectAttempt = 0;
     let activeCode = "";
@@ -191,6 +355,9 @@
     let supabaseClient = null;
     let isLive = false;
     let hideCursor = true;
+    let fillMode = false;
+    let fullViewActive = false;
+    let hudPinned = false;
     let refreshedAuthOnce = false;
 
     const RECONNECT_DELAYS = [1000, 1500, 2000, 3000, 4000, 5000];
@@ -208,18 +375,31 @@
 
     const authEnabled = Boolean(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
 
-    // Pre-fill last used permanent Device ID for one-click connect
+    // Restore saved preferences
     try {
       const savedCode = localStorage.getItem("zezh_last_code");
       if (savedCode && /^\d{9}$/.test(savedCode)) {
         $("code").value = savedCode.replace(/(\d{3})(\d{3})(\d{3})/, "$1 $2 $3");
       }
+      $("autoFullView").checked = localStorage.getItem("zezh_auto_fullview") === "true";
+      fillMode = localStorage.getItem("zezh_fit_mode") === "fill";
     } catch {}
+
+    $("autoFullView").addEventListener("change", () => {
+      try { localStorage.setItem("zezh_auto_fullview", String($("autoFullView").checked)); } catch {}
+    });
 
     function setStatus(text, kind = "") {
       const el = $("status");
       el.textContent = text;
       el.className = "status" + (kind ? " " + kind : "");
+      const dot = $("hudDot");
+      if (dot) {
+        dot.className = "dot" + (kind === "ok" ? " live" : kind === "warn" ? " warn" : "");
+      }
+      if (!isLive && $("hudStats")) {
+        $("hudStats").textContent = text;
+      }
     }
 
     function setBadge(text) {
@@ -230,10 +410,57 @@
       if (isLive && hideCursor) video.classList.add("hide-cursor");
       else video.classList.remove("hide-cursor");
       $("cursorToggleBtn").textContent = hideCursor ? "Cursor: Remote" : "Cursor: Both";
+      $("hudCursorBtn").textContent = hideCursor ? "Cursor: Remote" : "Cursor: Both";
+    }
+
+    function refreshFitMode() {
+      stage.classList.toggle("fit-fill", fillMode);
+      $("fitToggleBtn").textContent = fillMode ? "Fit: Fill Screen" : "Fit: Contain";
+      $("hudFitBtn").textContent = fillMode ? "Fill" : "Contain";
+      refreshRect();
     }
 
     function refreshRect() {
       cachedRect = video.getBoundingClientRect();
+    }
+
+    function showHudTemporarily(ms = 2400) {
+      if (!fullViewActive && !document.fullscreenElement) return;
+      hud.classList.add("visible");
+      if (hudHideTimer) clearTimeout(hudHideTimer);
+      if (!hudPinned) {
+        hudHideTimer = setTimeout(() => {
+          if (!hudPinned && !hud.matches(":hover")) {
+            hud.classList.remove("visible");
+          }
+        }, ms);
+      }
+    }
+
+    function setFullView(enabled) {
+      fullViewActive = Boolean(enabled);
+      stage.classList.toggle("fullview", fullViewActive);
+      document.body.classList.toggle("in-fullview", fullViewActive);
+      $("fullViewBtn").textContent = fullViewActive ? "Exit Full View" : "Full View";
+      refreshRect();
+      if (fullViewActive) {
+        showHudTemporarily(3000);
+        video.focus();
+      } else {
+        hud.classList.remove("visible");
+      }
+    }
+
+    async function enterMonitorFullscreen() {
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        } else {
+          await stage.requestFullscreen();
+        }
+      } catch {
+        setFullView(true);
+      }
     }
 
     if (typeof ResizeObserver !== "undefined") {
@@ -242,13 +469,40 @@
     window.addEventListener("resize", refreshRect);
     window.addEventListener("scroll", refreshRect, { passive: true });
     video.addEventListener("loadedmetadata", refreshRect);
+
     document.addEventListener("fullscreenchange", async () => {
+      const inFs = Boolean(document.fullscreenElement);
+      $("fullscreenBtn").textContent = inFs ? "Exit Fullscreen" : "Fullscreen";
+      $("hudMonitorFsBtn").textContent = inFs ? "Exit FS" : "Monitor FS";
+      if (inFs) {
+        showHudTemporarily(3200);
+        video.focus();
+      } else if (!fullViewActive) {
+        hud.classList.remove("visible");
+      }
       refreshRect();
       try {
-        if (document.fullscreenElement) await navigator.keyboard?.lock?.();
+        if (inFs) await navigator.keyboard?.lock?.();
         else navigator.keyboard?.unlock?.();
       } catch {}
     });
+
+    // Reveal floating HUD when mouse moves near top edge in Full View / Fullscreen
+    $("hudTrigger").addEventListener("mouseenter", () => showHudTemporarily(3000));
+    hud.addEventListener("mouseenter", () => {
+      if (hudHideTimer) clearTimeout(hudHideTimer);
+      hud.classList.add("visible");
+    });
+    hud.addEventListener("mouseleave", () => {
+      if (!hudPinned) showHudTemporarily(1200);
+    });
+    document.addEventListener("pointermove", (e) => {
+      if ((fullViewActive || document.fullscreenElement) && e.clientY <= 10) {
+        showHudTemporarily(2600);
+      }
+    });
+
+    refreshFitMode();
 
     function updateAuthUI(session) {
       token = session?.access_token || "";
@@ -336,7 +590,6 @@
       pingTimer = setInterval(() => {
         if (ws !== sock) return;
         if (Date.now() - lastPongAt > 35000) {
-          // Half-open zombie socket after Wi-Fi/hotspot drop -> force reconnect immediately
           try { sock.close(); } catch {}
           cleanupAttempt(true, false);
           if (shouldStayConnected) scheduleReconnect(true);
@@ -391,7 +644,7 @@
             }
             const lt = locals.get(pair.localCandidateId)?.candidateType;
             const rt = remotes.get(pair.remoteCandidateId)?.candidateType;
-            mode = (lt === "relay" || rt === "relay") ? "TURN Relay" : "Direct P2P";
+            mode = (lt === "relay" || rt === "relay") ? "TURN" : "P2P";
           }
 
           const parts = [];
@@ -400,7 +653,9 @@
           if (mbps > 0) parts.push(`${mbps.toFixed(1)} Mbps`);
           if (rttMs !== null) parts.push(`${rttMs} ms`);
           if (mode) parts.push(mode);
-          $("stats").textContent = parts.join(" • ");
+          const text = parts.join(" • ");
+          $("stats").textContent = text;
+          $("hudStats").textContent = text;
         } catch {}
       }, 1500);
     }
@@ -418,8 +673,10 @@
       else ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
     }
 
-    function sendQuality() {
-      sendCtrl({ type: "control:quality", preset: $("quality").value });
+    function setQualityValue(val) {
+      $("quality").value = val;
+      $("hudQuality").value = val;
+      sendCtrl({ type: "control:quality", preset: val });
     }
 
     function releaseAllKeys() {
@@ -451,9 +708,14 @@
         try { old.close(1000, "Client closed"); } catch {}
       }
       if (clearVideo) {
+        stage.classList.remove("is-live");
         try { navigator.keyboard?.unlock?.(); } catch {}
         video.srcObject = null;
         $("stats").classList.add("hidden");
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        if (fullViewActive) setFullView(false);
       }
     }
 
@@ -463,7 +725,6 @@
       cleanupAttempt(true, true);
       $("connectBtn").disabled = false;
       $("disconnectBtn").disabled = true;
-      $("fullscreenBtn").disabled = true;
       setBadge("Disconnected");
       setStatus(message, kind);
     }
@@ -491,9 +752,7 @@
       if (!pc || !remoteDescSet) return;
       while (iceQueue.length > 0) {
         const cand = iceQueue.shift();
-        try {
-          await pc.addIceCandidate(cand);
-        } catch {}
+        try { await pc.addIceCandidate(cand); } catch {}
       }
     }
 
@@ -522,15 +781,18 @@
         } catch {}
         video.srcObject = e.streams[0];
         video.play().catch(() => {});
+        stage.classList.add("is-live");
         isLive = true;
         reconnectAttempt = 0;
         refreshedAuthOnce = false;
         refreshCursor();
         refreshRect();
-        $("fullscreenBtn").disabled = false;
         setStatus("Connected — live screen", "ok");
         setBadge("Live");
         startStats();
+        if ($("autoFullView").checked && !fullViewActive && !document.fullscreenElement) {
+          setFullView(true);
+        }
       };
 
       pc.ondatachannel = (e) => {
@@ -542,7 +804,7 @@
           dcCtrl.onopen = () => {
             setStatus("Connected — full control ready", "ok");
             setBadge("Live + Control");
-            sendQuality();
+            setQualityValue($("quality").value);
           };
           dcCtrl.onclose = () => {
             if (shouldStayConnected && isLive) {
@@ -696,11 +958,7 @@
         lastPongAt = Date.now();
         if (e.data === "pong" || e.data === "ping") return;
         let m;
-        try {
-          m = JSON.parse(e.data);
-        } catch {
-          return;
-        }
+        try { m = JSON.parse(e.data); } catch { return; }
         if (m.type === "viewer:waiting") {
           setStatus(m.message || "Waiting for host approval...", m.trusted ? "ok" : "warn");
           setBadge(m.trusted ? "Auto-Approving" : "Waiting Approval");
@@ -732,11 +990,8 @@
             sock.send(JSON.stringify({ type: "signal:answer", data: ans }));
           }
         } else if (m.type === "signal:ice") {
-          if (pc && remoteDescSet) {
-            await pc.addIceCandidate(m.data).catch(() => {});
-          } else {
-            iceQueue.push(m.data);
-          }
+          if (pc && remoteDescSet) await pc.addIceCandidate(m.data).catch(() => {});
+          else iceQueue.push(m.data);
         } else if (m.type === "error") {
           if (m.code === "AUTH_FAILED" && authEnabled && !refreshedAuthOnce) {
             refreshedAuthOnce = true;
@@ -799,15 +1054,22 @@
       await openConnection();
     }
 
+    function doDisconnect() {
+      releaseAllKeys();
+      try {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: "session:end" }));
+        }
+      } catch {}
+      stopAutoReconnect("Disconnected");
+    }
+
     window.addEventListener("online", () => {
       if (!shouldStayConnected) return;
       reconnectAttempt = 0;
       setStatus("Internet restored — reconnecting now...", "warn");
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
-        scheduleReconnect(true);
-      } else if (pc && pc.connectionState !== "connected") {
-        ws.send(JSON.stringify({ type: "session:ice-restart" }));
-      }
+      if (!ws || ws.readyState !== WebSocket.OPEN) scheduleReconnect(true);
+      else if (pc && pc.connectionState !== "connected") ws.send(JSON.stringify({ type: "session:ice-restart" }));
     });
 
     window.addEventListener("offline", () => {
@@ -817,47 +1079,73 @@
       }
     });
 
+    // Main controls
     $("connectBtn").onclick = doConnect;
     $("code").addEventListener("keydown", (e) => {
       if (e.key === "Enter") doConnect();
     });
+    $("disconnectBtn").onclick = doDisconnect;
+    $("hudDisconnectBtn").onclick = doDisconnect;
 
-    $("disconnectBtn").onclick = () => {
-      releaseAllKeys();
-      try {
-        if (ws && ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: "session:end" }));
-        }
-      } catch {}
-      stopAutoReconnect("Disconnected");
+    $("fullViewBtn").onclick = () => setFullView(!fullViewActive);
+    $("fullscreenBtn").onclick = enterMonitorFullscreen;
+    $("hudMonitorFsBtn").onclick = enterMonitorFullscreen;
+    $("hudExitBtn").onclick = async () => {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+      setFullView(false);
     };
 
-    $("fullscreenBtn").onclick = () => {
-      if (video.requestFullscreen) video.requestFullscreen();
+    $("quality").onchange = () => setQualityValue($("quality").value);
+    $("hudQuality").onchange = () => setQualityValue($("hudQuality").value);
+
+    function toggleFit() {
+      fillMode = !fillMode;
+      try { localStorage.setItem("zezh_fit_mode", fillMode ? "fill" : "contain"); } catch {}
+      refreshFitMode();
+      video.focus();
+    }
+    $("fitToggleBtn").onclick = toggleFit;
+    $("hudFitBtn").onclick = toggleFit;
+
+    function toggleCursor() {
+      hideCursor = !hideCursor;
+      refreshCursor();
+      video.focus();
+    }
+    $("cursorToggleBtn").onclick = toggleCursor;
+    $("hudCursorBtn").onclick = toggleCursor;
+
+    $("hudPinBtn").onclick = () => {
+      hudPinned = !hudPinned;
+      $("hudPinBtn").textContent = hudPinned ? "Unpin" : "Pin";
+      if (hudPinned) hud.classList.add("visible");
+      else showHudTemporarily(1800);
+      video.focus();
     };
 
-    $("quality").onchange = () => sendQuality();
-
-    $("shortcutBar").addEventListener("click", (e) => {
+    // Shortcut chips (both toolbar and floating HUD)
+    function handleComboClick(e) {
       const btn = e.target.closest("button[data-combo]");
       if (!btn) return;
       sendCtrl({ type: "key:combo", keys: btn.dataset.combo.split(",") });
       video.focus();
-    });
+    }
+    $("shortcutBar").addEventListener("click", handleComboClick);
+    hud.addEventListener("click", handleComboClick);
 
     $("releaseKeysBtn").onclick = () => {
       releaseAllKeys();
       video.focus();
     };
 
-    $("cursorToggleBtn").onclick = () => {
-      hideCursor = !hideCursor;
-      refreshCursor();
-      video.focus();
-    };
-
     function pos(e) {
       const r = cachedRect || video.getBoundingClientRect();
+      if (fillMode) {
+        return {
+          x: Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width))),
+          y: Math.max(0, Math.min(1, (e.clientY - r.top) / Math.max(1, r.height))),
+        };
+      }
       const vw = video.videoWidth || 16;
       const vh = video.videoHeight || 9;
       const scale = Math.min(r.width / vw, r.height / vh);
@@ -944,7 +1232,10 @@
     video.addEventListener("contextmenu", (e) => e.preventDefault());
 
     video.addEventListener("keydown", (e) => {
-      if (!isLive) return;
+      if (!isLive) {
+        if (e.key === "Escape" && fullViewActive && !document.fullscreenElement) setFullView(false);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       heldKeys.add(e.code);
