@@ -306,6 +306,35 @@ internal static class ZezhInput {
         string line;
         while ((line = Console.ReadLine()) != null) {
             if (line.Length == 0) continue;
+            // Zero-allocation fast path for high-frequency mouse moves: "M <x> <y>"
+            if (line.Length >= 5 && line[0] == 'M' && line[1] == ' ') {
+                int sp = line.IndexOf(' ', 2);
+                if (sp > 2) {
+                    int x = 0, y = 0;
+                    bool negX = false, negY = false, ok = true;
+                    int i = 2;
+                    if (line[i] == '-') { negX = true; i++; }
+                    if (i >= sp) ok = false;
+                    for (; i < sp; i++) {
+                        int d = line[i] - '0';
+                        if ((uint)d > 9) { ok = false; break; }
+                        x = x * 10 + d;
+                    }
+                    i = sp + 1;
+                    if (i >= line.Length) ok = false;
+                    else if (line[i] == '-') { negY = true; i++; }
+                    if (i >= line.Length) ok = false;
+                    for (; i < line.Length; i++) {
+                        int d = line[i] - '0';
+                        if ((uint)d > 9) { ok = false; break; }
+                        y = y * 10 + d;
+                    }
+                    if (ok) {
+                        SetCursorPos(negX ? -x : x, negY ? -y : y);
+                        continue;
+                    }
+                }
+            }
             string[] p = line.Split(' ');
             string cmd = p[0];
             try {

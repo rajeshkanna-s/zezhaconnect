@@ -1,7 +1,7 @@
 {
   "name": "zezhaconnect-windows-agent",
-  "version": "2.2.0",
-  "description": "ZEZHAconnect Windows 64-bit host agent (v2.2: tray, optional audio, lite wallpaper, file browser, power actions, chat, clipboard images)",
+  "version": "2.3.0",
+  "description": "ZEZHAconnect Windows 64-bit host agent (v2.3: zero-alloc mouse, 4-byte binary dcMove, ICE pool, HW encode hints, Turbo 1080p60)",
   "main": "src/main.js",
   "private": true,
   "scripts": {

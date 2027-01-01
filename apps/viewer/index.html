@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5">
-  <title>ZEZHAconnect Viewer v2.2</title>
+  <title>ZEZHAconnect Viewer v2.3</title>
   <script src="config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -59,7 +59,7 @@
     .stage-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; color: #64748b; font-size: 14px; text-align: center; padding: 20px; }
     .stage.is-live .stage-empty { display: none; }
     .stage.fullview, .stage:fullscreen { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; z-index: 9999; background: #000; display: flex; align-items: center; justify-content: center; }
-    video { width: 100%; display: block; background: #000; aspect-ratio: 16/9; object-fit: contain; cursor: default; outline: none; touch-action: none; user-select: none; }
+    video { width: 100%; display: block; background: #000; aspect-ratio: 16/9; object-fit: contain; cursor: default; outline: none; touch-action: none; user-select: none; transform: translateZ(0); will-change: transform; }
     .stage.fullview video, .stage:fullscreen video { width: 100vw; height: 100vh; aspect-ratio: auto; object-fit: contain; }
     .stage.fit-fill video { object-fit: fill !important; }
     .stage.fit-orig video { width: auto; height: auto; max-width: none; aspect-ratio: auto; object-fit: none; margin: auto; }
@@ -84,7 +84,7 @@
   <div class="wrap">
     <header>
       <div>
-        <h1>ZEZHAconnect <span style="font-size:12px;color:#93c5fd;font-weight:600">v2.2</span></h1>
+        <h1>ZEZHAconnect <span style="font-size:12px;color:#93c5fd;font-weight:600">v2.3</span></h1>
         <p class="muted">Permanent ID &bull; Tray Background &bull; Sharp Desktop &bull; Audio (opt-in) &bull; Lite BG &bull; Files &bull; Power &bull; Touch</p>
       </div>
       <div class="row">
@@ -152,9 +152,10 @@
         <button id="recordBtn" class="secondary" disabled>Record</button>
         <select id="quality">
           <option value="sharp" selected>Sharp Desktop (1080p/30)</option>
+          <option value="turbo">Turbo 1080p/60 (Sharp)</option>
           <option value="fast">Ultra Fast (720p/30)</option>
           <option value="clear">Crystal Clear (1080p/24)</option>
-          <option value="smooth60">Smooth 60fps</option>
+          <option value="smooth60">Smooth 60fps (Video)</option>
         </select>
         <select id="codecSelect">
           <option value="vp8" selected>Codec: VP8 (Fast)</option>
@@ -268,9 +269,10 @@
           <button class="secondary" id="hudAudioBtn">Audio</button>
           <select id="hudQuality">
             <option value="sharp">Sharp</option>
+            <option value="turbo">Turbo 60</option>
             <option value="fast">Fast</option>
             <option value="clear">Clear</option>
-            <option value="smooth60">60fps</option>
+            <option value="smooth60">Video 60</option>
           </select>
           <button class="secondary" id="hudFitBtn">Contain</button>
           <button class="secondary" id="hudCursorBtn">Both</button>
@@ -312,6 +314,9 @@
     let audioOn = false, liteBgOn = false, remoteClipText = "", mfaFactorId = "", pendingMfaFactorId = "";
     let mediaRecorder = null, recChunks = [], fileRx = new Map(), fmCurrentPath = "", fmParentPath = "", chatStarted = false;
     let cachedRect = null;
+    let videoReceiver = null;
+    const moveBinBuf = new ArrayBuffer(4);
+    const moveBinView = new DataView(moveBinBuf);
     const heldKeys = new Set();
     let pendingMove = null, moveRaf = 0, lastSentX = -1, lastSentY = -1, lastMoveSendTs = 0, wheelAccY = 0, wheelAccX = 0;
     let remoteViewOnly = false, remoteInputBlocked = false;
@@ -577,7 +582,7 @@
           if (codecLabel) parts.push(codecLabel); if (mode) parts.push(mode);
           const text = parts.join(" • "); $("stats").textContent = text; $("hudStats").textContent = text;
         } catch {}
-      }, 1500);
+      }, 2500);
     }
 
     // ---------------- Recording ----------------
@@ -606,8 +611,14 @@
       if (remoteViewOnly || remoteInputBlocked) return;
       const ch = dcMove && dcMove.readyState === "open" ? dcMove : dcCtrl;
       if (!ch || ch.readyState !== "open") return;
-      if (ch === dcMove) ch.send(`M,${nx.toFixed(4)},${ny.toFixed(4)}`);
-      else ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
+      if (ch === dcMove) {
+        if (ch.bufferedAmount > 256) return; // Drop stale moves during Wi-Fi spikes
+        moveBinView.setUint16(0, Math.round(nx * 65535), true);
+        moveBinView.setUint16(2, Math.round(ny * 65535), true);
+        ch.send(moveBinBuf);
+      } else {
+        ch.send(JSON.stringify({ type: "mouse:move", x: nx, y: ny }));
+      }
     }
     function setQualityValue(val) { $("quality").value = val; $("hudQuality").value = val; sendCtrl({ type: "control:quality", preset: val }); }
     function releaseAllKeys() { heldKeys.clear(); sendCtrl({ type: "keys:release" }); }
@@ -755,7 +766,7 @@
 
     // ---------------- WebRTC & Auto-Reconnect ----------------
     function tuneAnswerSdp(sdp, presetName) {
-      const limits = { sharp: { min: 1000, start: 2200, max: 3500 }, fast: { min: 600, start: 1300, max: 2200 }, clear: { min: 1500, start: 3000, max: 4500 }, smooth60: { min: 1000, start: 2400, max: 4500 } }[presetName] || { min: 1000, start: 2200, max: 3500 };
+      const limits = { sharp: { min: 1000, start: 2200, max: 3500 }, turbo: { min: 1200, start: 2500, max: 3800 }, fast: { min: 600, start: 1300, max: 2200 }, clear: { min: 1500, start: 3000, max: 4500 }, smooth60: { min: 1000, start: 2400, max: 4500 } }[presetName] || { min: 1000, start: 2200, max: 3500 };
       if (!sdp) return sdp;
       const params = `x-google-min-bitrate=${limits.min};x-google-start-bitrate=${limits.start};x-google-max-bitrate=${limits.max}`;
       const lines = sdp.split("\r\n"), out = [], targetPts = new Set(), fmtpSeen = new Set();
@@ -784,6 +795,7 @@
       try { dcMove?.close(); } catch {} try { dcCtrl?.close(); } catch {} try { dcFile?.close(); } catch {}
       dcMove = dcCtrl = dcFile = null;
       try { pc?.close(); } catch {} pc = null;
+      videoReceiver = null;
       if (closeSocket && ws) { const old = ws; ws = null; old.onopen = old.onmessage = old.onerror = old.onclose = null; try { old.close(1000, "Client closed"); } catch {} }
       if (clearVideo) {
         stopRecording(); audioOn = false; liteBgOn = false;
@@ -818,7 +830,7 @@
       if (pc) { try { pc.close(); } catch {} pc = null; }
       iceQueue = []; remoteDescSet = false;
       lastIceServers = Array.isArray(iceServers) && iceServers.length ? iceServers : lastIceServers;
-      pc = new RTCPeerConnection({ iceServers: lastIceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
+      pc = new RTCPeerConnection({ iceServers: lastIceServers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require", iceCandidatePoolSize: 4 });
 
       pc.ontrack = (e) => {
         if (e.track.kind === "audio") {
@@ -826,7 +838,8 @@
           remoteAudio.play().catch(() => {});
           return;
         }
-        try { if (e.receiver) { if ("playoutDelayHint" in e.receiver) e.receiver.playoutDelayHint = 0; if ("jitterBufferTarget" in e.receiver) e.receiver.jitterBufferTarget = 0; } } catch {}
+        videoReceiver = e.receiver || null;
+        try { if (videoReceiver) { if ("playoutDelayHint" in videoReceiver) videoReceiver.playoutDelayHint = 0; if ("jitterBufferTarget" in videoReceiver) videoReceiver.jitterBufferTarget = 0; } } catch {}
         video.srcObject = e.streams[0]; video.play().catch(() => {});
         stage.classList.add("is-live"); isLive = true; reconnectAttempt = 0; refreshedAuthOnce = false;
         for (const id of ["recordBtn", "audioToggleBtn", "liteBgBtn"]) $(id).disabled = false;
@@ -836,7 +849,7 @@
 
       pc.ondatachannel = (e) => {
         const ch = e.channel;
-        if (ch.label === "input-move") dcMove = ch;
+        if (ch.label === "input-move") { dcMove = ch; dcMove.binaryType = "arraybuffer"; }
         else if (ch.label === "file-tx") {
           dcFile = ch; dcFile.binaryType = "arraybuffer";
           dcFile.onopen = () => { for (const id of ["sendFileBtn", "sendFolderBtn", "fmToggleBtn"]) $(id).disabled = false; };
@@ -883,7 +896,11 @@
       pc.onicecandidate = (e) => { if (e.candidate && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "signal:ice", data: e.candidate })); };
       pc.onconnectionstatechange = () => {
         const s = pc?.connectionState; if (!s || !shouldStayConnected) return;
-        if (s === "connected") { if (iceRestartTimer) { clearTimeout(iceRestartTimer); iceRestartTimer = null; } reconnectAttempt = 0; isLive = true; refreshCursor(); setStatus("Connected — live screen", "ok"); }
+        if (s === "connected") {
+          if (iceRestartTimer) { clearTimeout(iceRestartTimer); iceRestartTimer = null; }
+          try { if (videoReceiver) { if ("playoutDelayHint" in videoReceiver) videoReceiver.playoutDelayHint = 0; if ("jitterBufferTarget" in videoReceiver) videoReceiver.jitterBufferTarget = 0; } } catch {}
+          reconnectAttempt = 0; isLive = true; refreshCursor(); setStatus("Connected — live screen", "ok");
+        }
         else if (s === "disconnected") {
           setStatus("Connection blip — auto-recovering...", "warn"); setBadge("Recovering", "warn");
           if (!iceRestartTimer) iceRestartTimer = setTimeout(() => { iceRestartTimer = null; if (!shouldStayConnected) return; if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "session:ice-restart" })); else { cleanupAttempt(true, false); scheduleReconnect(true); } }, 3000);
@@ -1017,7 +1034,7 @@
     function queueMove(p) {
       if (Math.abs(p.x - lastSentX) < 0.0002 && Math.abs(p.y - lastSentY) < 0.0002) return;
       const now = performance.now();
-      if (now - lastMoveSendTs >= 8) { lastMoveSendTs = now; lastSentX = p.x; lastSentY = p.y; sendMovePacket(p.x, p.y); }
+      if (now - lastMoveSendTs >= 4) { lastMoveSendTs = now; lastSentX = p.x; lastSentY = p.y; sendMovePacket(p.x, p.y); }
       else { pendingMove = p; if (!moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; if (!pendingMove) return; const { x, y } = pendingMove; pendingMove = null; lastMoveSendTs = performance.now(); lastSentX = x; lastSentY = y; sendMovePacket(x, y); }); }
     }
 

@@ -2,7 +2,7 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>ZEZHAconnect Host v2.2</title>
+  <title>ZEZHAconnect Host v2.3</title>
   <script src="config.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -43,7 +43,7 @@
 
   <div class="card">
     <h1>ZEZHAconnect Host</h1>
-    <span class="pill" id="idPill">v2.2 &bull; Tray &bull; Sharp Desktop &bull; Audio (opt-in) &bull; Lite BG</span>
+    <span class="pill" id="idPill">v2.3 &bull; Zero-Alloc Mouse &bull; Binary DC &bull; ICE Pool &bull; HW Encode</span>
     <div class="code" id="code">--- --- ---</div>
     <p style="margin:4px 0 6px;font-size:13px">Status: <b id="status">Starting...</b></p>
 
@@ -137,6 +137,7 @@
 
     const PRESETS = {
       sharp: { minKbps: 1000, startKbps: 2200, maxKbps: 3500, maxFramerate: 30, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
+      turbo: { minKbps: 1200, startKbps: 2500, maxKbps: 3800, maxFramerate: 60, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
       fast:  { minKbps: 600,  startKbps: 1300, maxKbps: 2200, maxFramerate: 30, scaleResolutionDownBy: 1.5, degradationPreference: "maintain-resolution", contentHint: "detail" },
       clear: { minKbps: 1500, startKbps: 3000, maxKbps: 4500, maxFramerate: 24, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-resolution", contentHint: "detail" },
       smooth60: { minKbps: 1000, startKbps: 2400, maxKbps: 4500, maxFramerate: 60, scaleResolutionDownBy: 1.0, degradationPreference: "maintain-framerate", contentHint: "motion" },
@@ -337,6 +338,8 @@
         params.encodings[0].scaleResolutionDownBy = target.scaleResolutionDownBy;
         params.encodings[0].priority = "high";
         params.encodings[0].networkPriority = "high";
+        if (preferredCodec === "vp9") params.encodings[0].scalabilityMode = "L1T1";
+        else delete params.encodings[0].scalabilityMode;
         params.degradationPreference = target.degradationPreference;
         await videoSender.setParameters(params);
       } catch {}
@@ -448,6 +451,16 @@
     }
 
     function handleMoveFast(raw) {
+      // Zero-copy 4-byte binary move packet: [uint16 xNorm, uint16 yNorm]
+      if (raw instanceof ArrayBuffer && raw.byteLength === 4) {
+        if (!controlAllowed()) return;
+        const dv = new DataView(raw);
+        const nx = dv.getUint16(0, true) / 65535;
+        const ny = dv.getUint16(2, true) / 65535;
+        const { x, y } = toPixel(nx, ny);
+        window.zezhAgent.input(`M ${x} ${y}`);
+        return;
+      }
       if (typeof raw === "string" && raw.charCodeAt(0) === 77 && raw.charCodeAt(1) === 44) {
         if (!controlAllowed()) return;
         const comma2 = raw.indexOf(",", 2);
@@ -672,11 +685,12 @@
         if (videoTrack && "contentHint" in videoTrack) videoTrack.contentHint = getPreset(currentPreset).contentHint;
 
         const servers = Array.isArray(iceServers) && iceServers.length ? iceServers : cfg.ICE_SERVERS;
-        pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" });
+        pc = new RTCPeerConnection({ iceServers: servers, bundlePolicy: "max-bundle", rtcpMuxPolicy: "require", iceCandidatePoolSize: 4 });
         videoSender = pc.addTrack(videoTrack, stream);
         preferFastCodecs(videoSender, preferredCodec);
 
         dcMove = pc.createDataChannel("input-move", { ordered: false, maxRetransmits: 0 });
+        dcMove.binaryType = "arraybuffer";
         dcMove.onmessage = (e) => handleMoveFast(e.data);
 
         dcCtrl = pc.createDataChannel("input-ctrl", { ordered: true });

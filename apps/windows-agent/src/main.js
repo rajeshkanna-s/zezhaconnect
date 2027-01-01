@@ -23,8 +23,11 @@ const { spawn } = require("child_process");
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+app.commandLine.appendSwitch("enable-features", "WebRtcHWDecoding,WebRtcHWEncoding,CanvasOopRasterization");
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
+app.commandLine.appendSwitch("high-dpi-support", "1");
 
 // Ensure only one instance runs; opening EXE again restores from tray
 const gotLock = app.requestSingleInstanceLock();
@@ -183,8 +186,9 @@ function sendHelperCmd(cmd) {
 }
 
 function queueMoveHelperCmd(cmd) {
-  pendingMoveCmd = cmd;
+  // Send the first move immediately (0ms added delay); coalesce bursts within the same tick
   if (!moveFlushScheduled) {
+    sendHelperCmd(cmd);
     moveFlushScheduled = true;
     setImmediate(() => {
       moveFlushScheduled = false;
@@ -192,6 +196,8 @@ function queueMoveHelperCmd(cmd) {
       pendingMoveCmd = null;
       if (latest) sendHelperCmd(latest);
     });
+  } else {
+    pendingMoveCmd = cmd;
   }
 }
 
