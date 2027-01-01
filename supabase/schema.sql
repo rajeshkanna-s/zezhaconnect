@@ -50,10 +50,15 @@ alter table public.sessions add column if not exists ended_reason text;
 alter table public.devices enable row level security;
 alter table public.sessions enable row level security;
 
+revoke all on public.devices from anon;
+revoke all on public.sessions from anon;
+grant select, insert, update, delete on public.devices to authenticated;
+grant select, insert, update, delete on public.sessions to authenticated;
+
 drop policy if exists "own devices" on public.devices;
 create policy "own devices" on public.devices
-  for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+  for all to authenticated using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
 
 drop policy if exists "own sessions" on public.sessions;
 create policy "own sessions" on public.sessions
-  for all using (auth.uid() = viewer_id) with check (auth.uid() = viewer_id);
+  for all to authenticated using (auth.uid() = viewer_id) with check (auth.uid() = viewer_id);
